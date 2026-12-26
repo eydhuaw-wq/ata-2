@@ -1,0 +1,28 @@
+# Build output
+**/target/
+**/build/
+frontend/.next/
+frontend/out/
+frontend/*.tsbuildinfo
+
+# Dependencies
+**/node_modules/
+
+# IDE and local state
+.idea/
+backend/.idea/
+frontend/.idea/
+.vscode/
+*.iml
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+frontend/.env.local
+frontend/.env.*.local
+
+# Logs and caches
+*.log
+.DS_Store
+**/.cache/

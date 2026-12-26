@@ -1,0 +1,746 @@
+package com.ata.workmanagement.service;
+
+import com.ata.workmanagement.common.enums.EventType;
+import com.ata.workmanagement.common.enums.NotificationType;
+import com.ata.workmanagement.common.enums.OrganizationType;
+import com.ata.workmanagement.common.enums.WorkRequestStatus;
+import com.ata.workmanagement.common.exception.BusinessException;
+import com.ata.workmanagement.common.exception.ResourceNotFoundException;
+import com.ata.workmanagement.service.NotificationService;
+import com.ata.workmanagement.entity.Organization;
+import com.ata.workmanagement.entity.User;
+import com.ata.workmanagement.repository.UserRepository;
+import com.ata.workmanagement.dto.CreateWorkRequestRequest;
+import com.ata.workmanagement.dto.CommentWorkRequestRequest;
+import com.ata.workmanagement.dto.UpdateWorkRequestRequest;
+import com.ata.workmanagement.dto.UpdateWorkRequestStatusRequest;
+import com.ata.workmanagement.dto.UpdateWorkRequestProcessingRequest;
+import com.ata.workmanagement.dto.WorkRequestEventResponse;
+import com.ata.workmanagement.dto.WorkRequestRevisionResponse;
+import com.ata.workmanagement.dto.WorkRequestResponse;
+import com.ata.workmanagement.dto.WorkStatusHistoryResponse;
+import com.ata.workmanagement.entity.WorkRequest;
+import com.ata.workmanagement.entity.WorkRequestEvent;
+import com.ata.workmanagement.entity.WorkRequestRevision;
+import com.ata.workmanagement.entity.WorkRequestStaff;
+import com.ata.workmanagement.entity.WorkStatusHistory;
+import com.ata.workmanagement.mapper.WorkRequestMapper;
+import com.ata.workmanagement.repository.WorkRequestEventRepository;
+import com.ata.workmanagement.repository.WorkRequestRepository;
+import com.ata.workmanagement.repository.WorkRequestRevisionRepository;
+import com.ata.workmanagement.repository.WorkRequestStaffRepository;
+import com.ata.workmanagement.repository.WorkStatusHistoryRepository;
+import com.ata.workmanagement.repository.WorkRequestHistoryRepository;
+import com.ata.workmanagement.dto.WorkRequestHistoryResponse;
+import com.ata.workmanagement.entity.WorkRequestHistory;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.time.LocalDate;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+
+@Service
+public class WorkRequestService {
+
+	private final UserRepository userRepository;
+	private final WorkRequestRepository workRequestRepository;
+	private final WorkRequestRevisionRepository revisionRepository;
+	private final WorkRequestStaffRepository staffRepository;
+	private final WorkStatusHistoryRepository statusHistoryRepository;
+	private final WorkRequestEventRepository eventRepository;
+	private final WorkRequestHistoryRepository historyRepository;
+	private final NotificationService notificationService;
+	private final WorkRequestMapper mapper;
+
+	public WorkRequestService(UserRepository userRepository, WorkRequestRepository workRequestRepository,
+			WorkRequestRevisionRepository revisionRepository, WorkRequestStaffRepository staffRepository,
+			WorkStatusHistoryRepository statusHistoryRepository, WorkRequestEventRepository eventRepository,
+			NotificationService notificationService, WorkRequestMapper mapper) {
+		this.userRepository = userRepository;
+		this.workRequestRepository = workRequestRepository;
+		this.revisionRepository = revisionRepository;
+		this.staffRepository = staffRepository;
+		this.statusHistoryRepository = statusHistoryRepository;
+		this.eventRepository = eventRepository;
+		this.historyRepository = null;
+		this.notificationService = notificationService;
+		this.mapper = mapper;
+	}
+
+	@Autowired
+	public WorkRequestService(UserRepository userRepository, WorkRequestRepository workRequestRepository,
+			WorkRequestRevisionRepository revisionRepository, WorkRequestStaffRepository staffRepository,
+			WorkStatusHistoryRepository statusHistoryRepository, WorkRequestEventRepository eventRepository,
+			WorkRequestHistoryRepository historyRepository, NotificationService notificationService,
+			WorkRequestMapper mapper) {
+		this.userRepository = userRepository;
+		this.workRequestRepository = workRequestRepository;
+		this.revisionRepository = revisionRepository;
+		this.staffRepository = staffRepository;
+		this.statusHistoryRepository = statusHistoryRepository;
+		this.eventRepository = eventRepository;
+		this.historyRepository = historyRepository;
+		this.notificationService = notificationService;
+		this.mapper = mapper;
+	}
+
+	@Transactional
+	public WorkRequestResponse create(String email, CreateWorkRequestRequest request) {
+		User actor = findUser(email);
+		requireRole(actor, "CUSTOMER");
+		Organization organization = actor.getOrganization();
+		if (organization == null || organization.getOrganizationType() != OrganizationType.CUSTOMER) {
+			throw new BusinessException("A customer organization is required to create a work request",
+					HttpStatus.FORBIDDEN);
+		}
+		String requestCode = request.requestCode() == null ? null : request.requestCode().trim();
+		if (requestCode != null && !requestCode.isEmpty()
+				&& workRequestRepository.findByRequestCode(requestCode).isPresent()) {
+			throw new BusinessException("Mã yêu cầu đã tồn tại", HttpStatus.CONFLICT);
+		}
+		WorkRequest workRequest = WorkRequest.builder()
+				.organization(organization)
+				.requestedBy(actor)
+				.title(request.title().trim())
+				.description(request.description().trim())
+				.deadline(request.deadline())
+				.originalDeadline(request.deadline())
+				.desiredDeliveryDatetime(request.deadlineDatetime())
+				.projectName(request.projectName() == null ? request.title().trim() : request.projectName().trim())
+				.workContent(request.workContent() == null ? request.description().trim() : request.workContent().trim())
+				.requestCode(requestCode == null || requestCode.isBlank() ? null : requestCode)
+				.projectManagementNumber(request.projectManagementNumber() == null ? requestCode : request.projectManagementNumber().trim())
+				.enteredAt(LocalDate.now())
+				.inputDate(request.inputDate() == null ? LocalDate.now() : request.inputDate())
+				.department(request.department() == null ? null : request.department().trim())
+				.businessDivisionName(request.businessDivisionName() == null
+						? (request.department() == null ? null : request.department().trim())
+						: request.businessDivisionName().trim())
+				.departmentContactPerson(request.departmentContactPerson())
+				.deliveryFormat(request.deliveryFormat())
+				.fileType(request.fileType() == null
+						? (request.deliveryFormat() == null ? null : request.deliveryFormat().name())
+						: request.fileType().name())
+				.note(request.note() == null ? null : request.note().trim())
+				.remarks(request.remarks() == null
+						? (request.note() == null ? null : request.note().trim())
+						: request.remarks().trim())
+				.desiredDeliveryDate(request.desiredDeliveryDate() == null ? request.deadline() : request.desiredDeliveryDate())
+				.progressStatus(WorkRequestStatus.SUBMITTED.name())
+				.jpHours(request.jpHours())
+				.opHours(request.opHours())
+				.estimatedHours(request.estimatedHours())
+				.status(WorkRequestStatus.SUBMITTED)
+				.revisionCount(0)
+				.createdBy(actor)
+				.updatedBy(actor)
+				.build();
+		workRequest = workRequestRepository.save(workRequest);
+		if (workRequest.getRequestCode() == null) {
+			String generatedCode = "WR-" + String.format("%05d", workRequest.getId());
+			workRequest.setRequestCode(generatedCode);
+			workRequest.setProjectManagementNumber(generatedCode);
+			workRequestRepository.save(workRequest);
+		}
+		saveHistory(workRequest, actor, "CUSTOMER", "CREATE", null);
+		statusHistoryRepository.save(WorkStatusHistory.builder()
+				.workRequest(workRequest).changedBy(actor).newStatus(WorkRequestStatus.SUBMITTED).build());
+		Map<String, Object> createdPayload = new LinkedHashMap<>();
+		createdPayload.put("representativeName",
+				workRequest.getDepartment() == null || workRequest.getDepartment().isBlank()
+						? actor.getFullName() : workRequest.getDepartment());
+		createdPayload.put("department", workRequest.getDepartment());
+		createdPayload.put("requestCode", workRequest.getRequestCode());
+		recordEvent(workRequest, actor, EventType.CREATED, createdPayload);
+		Set<Long> companyRecipientIds = new java.util.HashSet<>();
+		for (User company : userRepository.findAllByRoles_Name("ADMIN")) {
+			if (companyRecipientIds.add(company.getId())) notificationService.create(company, workRequest,
+					NotificationType.NEW_REQUEST, "Yêu cầu công việc mới", workRequest.getTitle());
+		}
+		for (User company : userRepository.findAllByRoles_Name("COMPANY")) {
+			if (companyRecipientIds.add(company.getId())) notificationService.create(company, workRequest,
+					NotificationType.NEW_REQUEST, "Yêu cầu công việc mới", workRequest.getTitle());
+		}
+		for (User company : userRepository.findAllByRoles_Name("STAFF")) {
+			if (companyRecipientIds.add(company.getId())) notificationService.create(company, workRequest,
+					NotificationType.NEW_REQUEST, "Yêu cầu công việc mới", workRequest.getTitle());
+		}
+		return mapper.toResponse(workRequest);
+	}
+
+	@Transactional(readOnly = true)
+	public List<WorkRequestResponse> list(String email, WorkRequestStatus status, String title,
+			Integer month, Integer year) {
+		User actor = findUser(email);
+		Long organizationId = null;
+		Long staffId = null;
+		if (!hasRole(actor, "COMPANY") && !hasRole(actor, "ADMIN")) {
+			if (hasRole(actor, "CUSTOMER")) {
+				organizationId = customerOrganizationId(actor);
+			} else if (hasRole(actor, "STAFF")) {
+				staffId = null;
+			} else {
+				throw new BusinessException("User is not authorized to view work requests", HttpStatus.FORBIDDEN);
+			}
+		}
+		String normalizedTitle = title == null || title.isBlank() ? null : title.trim();
+		LocalDate startDate = month != null && year != null
+				? LocalDate.of(year, month, 1) : null;
+		LocalDate endDate = startDate == null ? null : startDate.plusMonths(1);
+		List<WorkRequest> requests = workRequestRepository.searchFiltered(
+				organizationId, staffId, status, normalizedTitle, startDate, endDate);
+		return requests.stream().map(request -> toResponseForActor(actor, request)).toList();
+	}
+
+	@Transactional(readOnly = true)
+	public WorkRequestResponse get(String email, Long requestId) {
+		User actor = findUser(email);
+		return toResponseForActor(actor, findAccessibleRequest(actor, requestId));
+	}
+
+	@Transactional(readOnly = true)
+	public Page<WorkRequestResponse> listPaged(String email, WorkRequestStatus status, String keyword,
+			Integer month, Integer year, Pageable pageable) {
+		User actor = findUser(email);
+		Long organizationId = null;
+		Long staffId = null;
+		if (!hasRole(actor, "COMPANY") && !hasRole(actor, "ADMIN")) {
+			if (hasRole(actor, "CUSTOMER")) {
+				organizationId = customerOrganizationId(actor);
+			} else if (hasRole(actor, "STAFF")) {
+				staffId = actor.getId();
+		 } else {
+				throw new BusinessException("User is not authorized to view work requests", HttpStatus.FORBIDDEN);
+			}
+		}
+		String normalizedKeyword = keyword == null || keyword.isBlank() ? null : keyword.trim();
+		LocalDate startDate = month != null && year != null ? LocalDate.of(year, month, 1) : null;
+		LocalDate endDate = startDate == null ? null : startDate.plusMonths(1);
+		return workRequestRepository.searchPaged(organizationId, staffId, status, normalizedKeyword,
+				startDate, endDate, pageable).map(request -> toResponseForActor(actor, request));
+	}
+
+	@Transactional(readOnly = true)
+	public List<WorkRequestRevisionResponse> listRevisions(String email, Long requestId) {
+		findAccessibleRequest(email, requestId);
+		return revisionRepository.findAllByWorkRequestIdOrderByRevisionNumberDesc(requestId).stream()
+				.map(mapper::toResponse)
+				.toList();
+	}
+
+	@Transactional(readOnly = true)
+	public List<WorkStatusHistoryResponse> listStatusHistory(String email, Long requestId) {
+		findAccessibleRequest(email, requestId);
+		return statusHistoryRepository.findAllByWorkRequestIdOrderByCreatedAtDesc(requestId).stream()
+				.map(mapper::toResponse)
+				.toList();
+	}
+
+	@Transactional(readOnly = true)
+	public List<WorkRequestHistoryResponse> listHistory(String email, Long requestId) {
+		User actor = findUser(email);
+		findAccessibleRequest(actor, requestId);
+		if (historyRepository == null) return List.of();
+		return historyRepository.findAllByWorkRequestIdOrderByCreatedAtDesc(requestId).stream()
+				.map(history -> {
+					WorkRequestHistoryResponse response = mapper.toResponse(history);
+					if (!hasRole(actor, "CUSTOMER")) return response;
+					return new WorkRequestHistoryResponse(
+							response.id(), response.workRequestId(), response.actorUserId(), response.actorName(),
+							response.actorRole(), response.actionType(), response.inputDate(),
+							response.desiredDeliveryDate(), response.progressStatus(), null, null, null, null,
+							response.assigneeName(), response.changedFields(), response.createdAt());
+				})
+				.toList();
+	}
+
+	@Transactional(readOnly = true)
+	public List<WorkRequestEventResponse> listEvents(String email, Long requestId) {
+		User actor = findUser(email);
+		findAccessibleRequest(actor, requestId);
+		boolean canViewProcessing = hasRole(actor, "COMPANY") || hasRole(actor, "ADMIN") || hasRole(actor, "STAFF");
+		return eventRepository.findAllByWorkRequestIdOrderByCreatedAtDesc(requestId).stream()
+				.map(event -> {
+					WorkRequestEventResponse response = mapper.toResponse(event);
+					if (canViewProcessing) return response;
+					Map<String, Object> safePayload = new LinkedHashMap<>(response.payload());
+					safePayload.keySet().removeIf(key -> Set.of(
+							"responsibleOp", "responsibleJp", "op", "jp",
+							"estimatedHours", "confirmedHours", "estimatedHoursTotal",
+							"confirmedHoursTotal", "processingContent", "agreedDeadline",
+							"assigneeName", "statusBefore", "statusAfter", "oldStatus", "newStatus"
+					).contains(key));
+					return new WorkRequestEventResponse(response.id(), response.actorId(), response.actorName(),
+							response.actorRole(), response.eventType(), safePayload, response.createdAt());
+				})
+				.toList();
+	}
+
+	@Transactional
+	public void comment(String email, Long requestId, CommentWorkRequestRequest request) {
+		User actor = findUser(email);
+		WorkRequest workRequest = findAccessibleRequest(actor, requestId);
+		String comment = request.comment().trim();
+		recordEvent(workRequest, actor, EventType.COMMENTED, Map.of("comment", comment));
+		Set<Long> notifiedUserIds = new java.util.HashSet<>();
+		if (hasRole(actor, "CUSTOMER")) {
+			notifyCompanyUsers(workRequest, NotificationType.COMMENTED,
+					"Khách hàng đã gửi trao đổi", comment);
+		} else {
+			notifyOnce(notifiedUserIds, workRequest.getRequestedBy(), workRequest, NotificationType.COMMENTED,
+					"Công ty đã phản hồi", comment);
+			for (WorkRequestStaff assignment : staffRepository.findAllByWorkRequestId(requestId)) {
+				if (!actor.getId().equals(assignment.getStaff().getId())) {
+					notifyOnce(notifiedUserIds, assignment.getStaff(), workRequest, NotificationType.COMMENTED,
+							"Công ty đã phản hồi", comment);
+				}
+			}
+		}
+	}
+
+	@Transactional
+	public WorkRequestResponse update(String email, Long requestId, UpdateWorkRequestRequest request) {
+		User actor = findUser(email);
+		requireRole(actor, "CUSTOMER");
+		WorkRequest workRequest = findAccessibleRequest(actor, requestId);
+		if (workRequest.getStatus() != WorkRequestStatus.SUBMITTED
+				&& workRequest.getStatus() != WorkRequestStatus.REVISION_REQUESTED) {
+			throw new BusinessException("This work request can no longer be edited");
+		}
+		if (request.requestCode() != null && !request.requestCode().trim().isBlank()
+				&& !request.requestCode().trim().equals(workRequest.getRequestCode())
+				&& workRequestRepository.findByRequestCode(request.requestCode().trim()).isPresent()) {
+			throw new BusinessException("Mã yêu cầu đã tồn tại", HttpStatus.CONFLICT);
+		}
+		Map<String, Map<String, Object>> changes = new LinkedHashMap<>();
+		LocalDate previousAgreedDeadline = workRequest.getDeadline();
+		LocalDate previousOriginalDeadline = workRequest.getOriginalDeadline();
+		change(changes, "title", workRequest.getTitle(), request.title(), workRequest::setTitle, true);
+		change(changes, "description", workRequest.getDescription(), request.description(), workRequest::setDescription, true);
+		change(changes, "originalDeadline", workRequest.getOriginalDeadline(), request.deadline(), workRequest::setOriginalDeadline, false);
+		change(changes, "requestCode", workRequest.getRequestCode(), normalize(request.requestCode()), workRequest::setRequestCode, false);
+		change(changes, "department", workRequest.getDepartment(), normalize(request.department()), workRequest::setDepartment, false);
+		change(changes, "deliveryFormat", workRequest.getDeliveryFormat(), request.deliveryFormat(), workRequest::setDeliveryFormat, false);
+		change(changes, "note", workRequest.getNote(), normalize(request.note()), workRequest::setNote, false);
+		change(changes, "projectName", workRequest.getProjectName(), normalize(request.projectName()),
+				workRequest::setProjectName, false);
+		change(changes, "workContent", workRequest.getWorkContent(), normalize(request.workContent()),
+				workRequest::setWorkContent, false);
+		change(changes, "businessDivisionName", workRequest.getBusinessDivisionName(),
+				normalize(request.businessDivisionName()), workRequest::setBusinessDivisionName, false);
+		change(changes, "departmentContactPerson", workRequest.getDepartmentContactPerson(),
+				normalize(request.departmentContactPerson()), workRequest::setDepartmentContactPerson, false);
+		change(changes, "desiredDeliveryDate", workRequest.getDesiredDeliveryDate(), request.desiredDeliveryDate(),
+				workRequest::setDesiredDeliveryDate, false);
+		change(changes, "remarks", workRequest.getRemarks(), normalize(request.remarks()),
+				workRequest::setRemarks, false);
+		change(changes, "inputDate", workRequest.getInputDate(), request.inputDate(),
+				workRequest::setInputDate, false);
+		if (request.deadlineDatetime() != null) {
+			change(changes, "desiredDeliveryDatetime", workRequest.getDesiredDeliveryDatetime(),
+					request.deadlineDatetime(), workRequest::setDesiredDeliveryDatetime, false);
+		}
+		if (request.deadline() != null && previousOriginalDeadline != null
+				&& Objects.equals(previousAgreedDeadline, previousOriginalDeadline)
+				&& !Objects.equals(previousAgreedDeadline, request.deadline())) {
+			change(changes, "deadline", previousAgreedDeadline, request.deadline(), workRequest::setDeadline, false);
+		}
+		if (changes.isEmpty()) {
+			return mapper.toResponse(workRequest);
+		}
+		workRequest.setRevisionCount(workRequest.getRevisionCount() + 1);
+		workRequestRepository.save(workRequest);
+			workRequest.setUpdatedBy(actor);
+			workRequestRepository.save(workRequest);
+			saveHistory(workRequest, actor, "CUSTOMER", "UPDATE", changes);
+			revisionRepository.save(WorkRequestRevision.builder()
+				.workRequest(workRequest)
+				.revisedBy(actor)
+				.revisionNumber(workRequest.getRevisionCount())
+				.changedFields(new LinkedHashMap<>(changes))
+				.comment(request.comment())
+				.build());
+		Map<String, Object> revisionPayload = new LinkedHashMap<>();
+		revisionPayload.put("revision", workRequest.getRevisionCount());
+		revisionPayload.put("representativeName",
+				workRequest.getDepartment() == null || workRequest.getDepartment().isBlank()
+						? actor.getFullName() : workRequest.getDepartment());
+		revisionPayload.put("requestCode", workRequest.getRequestCode());
+		revisionPayload.put("changes", new LinkedHashMap<>(changes));
+		recordEvent(workRequest, actor, EventType.REVISION_UPDATED, revisionPayload);
+		notifyAssignees(workRequest, actor, NotificationType.NEW_REVISION, "Work request updated",
+				"A customer updated request: " + workRequest.getTitle());
+		notifyCompanyUsers(workRequest, NotificationType.NEW_REVISION, "Khách hàng đã chỉnh sửa yêu cầu",
+				"Khách hàng đã gửi chỉnh sửa cho yêu cầu: " + workRequest.getTitle());
+		if (changes.containsKey("deadline")) {
+			recordEvent(workRequest, actor, EventType.DEADLINE_CHANGED, changes.get("deadline"));
+		}
+		return mapper.toResponse(workRequest);
+	}
+
+	@Transactional
+	public WorkRequestResponse updateStatus(String email, Long requestId, UpdateWorkRequestStatusRequest request) {
+		User actor = findUser(email);
+		requireProductionRole(actor);
+		WorkRequest workRequest = findById(requestId);
+		requireStaffOrAdminCanUpdate(actor, workRequest);
+		WorkRequestStatus previousStatus = workRequest.getStatus();
+		if (previousStatus == request.status()) {
+			return mapper.toResponse(workRequest);
+		}
+		if (!isAllowedTransition(previousStatus, request.status())) {
+			throw new BusinessException("The requested status transition is not allowed");
+		}
+		workRequest.setStatus(request.status());
+		workRequestRepository.save(workRequest);
+		workRequest.setUpdatedBy(actor);
+		workRequest.setProgressStatus(request.status().name());
+		workRequest.setCompanyInputDate(LocalDate.now());
+		workRequestRepository.save(workRequest);
+		saveHistory(workRequest, actor, "COMPANY", "STATUS_UPDATE",
+				Map.of("status", Map.of("old", previousStatus.name(), "new", request.status().name())));
+		statusHistoryRepository.save(WorkStatusHistory.builder()
+				.workRequest(workRequest).changedBy(actor).oldStatus(previousStatus).newStatus(request.status())
+				.comment(request.comment()).build());
+		EventType event = switch (request.status()) {
+			case ACCEPTED -> EventType.ACCEPTED;
+			case REVISION_REQUESTED -> EventType.REVISION_REQUESTED;
+			default -> EventType.PROCESSING_UPDATED;
+		};
+		Map<String, Object> statusPayload = new LinkedHashMap<>();
+		statusPayload.put("oldStatus", previousStatus.name());
+		statusPayload.put("newStatus", request.status().name());
+		statusPayload.put("responsibleOp", workRequest.getOp());
+		statusPayload.put("responsibleJp", workRequest.getJp());
+		statusPayload.put("estimatedHoursTotal", workRequest.getEstimatedHours());
+		statusPayload.put("confirmedHoursTotal", workRequest.getConfirmedHours());
+		recordEvent(workRequest, actor, event, statusPayload);
+		notifyStatusChange(workRequest, previousStatus, request.status());
+		return mapper.toResponse(workRequest);
+	}
+
+	@Transactional
+	public WorkRequestResponse updateProcessing(String email, Long requestId,
+			UpdateWorkRequestProcessingRequest request) {
+		User actor = findUser(email);
+		requireProductionRole(actor);
+		WorkRequest workRequest = findById(requestId);
+		requireStaffOrAdminCanUpdate(actor, workRequest);
+
+		WorkRequestStatus previousStatus = workRequest.getStatus();
+		boolean statusChanged = previousStatus != request.status();
+		if (statusChanged && !isAllowedTransition(previousStatus, request.status())) {
+			throw new BusinessException("The requested status transition is not allowed");
+		}
+
+		Map<String, Map<String, Object>> changes = new LinkedHashMap<>();
+		change(changes, "assigneeName", workRequest.getAssigneeName(), normalize(request.assigneeName()),
+				workRequest::setAssigneeName, false);
+		change(changes, "jp", workRequest.getJp(), normalize(request.jp()),
+				workRequest::setJp, false);
+		change(changes, "op", workRequest.getOp(), normalize(request.op()),
+				workRequest::setOp, false);
+		change(changes, "jpHours", workRequest.getJpHours(), request.jpHours(), workRequest::setJpHours, false);
+		change(changes, "opHours", workRequest.getOpHours(), request.opHours(), workRequest::setOpHours, false);
+		change(changes, "processingContent", workRequest.getProcessingContent(),
+				normalize(request.processingContent()), workRequest::setProcessingContent, false);
+		change(changes, "estimatedHours", workRequest.getEstimatedHours(), request.estimatedHours(),
+				workRequest::setEstimatedHours, false);
+		change(changes, "confirmedHours", workRequest.getConfirmedHours(), request.confirmedHours(),
+				workRequest::setConfirmedHours, false);
+		change(changes, "companyInputDate", workRequest.getCompanyInputDate(), request.companyInputDate(),
+				workRequest::setCompanyInputDate, false);
+		change(changes, "progressStatus", workRequest.getProgressStatus(), request.status().name(),
+				workRequest::setProgressStatus, false);
+		change(changes, "actualWorkHours", workRequest.getActualWorkHours(),
+				request.confirmedHours(), workRequest::setActualWorkHours, false);
+
+		if (statusChanged) {
+			workRequest.setStatus(request.status());
+		}
+		if (changes.isEmpty() && !statusChanged) {
+			return mapper.toResponse(workRequest);
+		}
+
+		workRequestRepository.save(workRequest);
+		workRequest.setUpdatedBy(actor);
+		workRequest.setProgressStatus(request.status().name());
+		workRequest.setCompanyInputDate(request.companyInputDate());
+		workRequest.setActualWorkHours(request.confirmedHours() == null
+				? workRequest.getActualWorkHours() : request.confirmedHours());
+		workRequestRepository.save(workRequest);
+		saveHistory(workRequest, actor, "COMPANY",
+				statusChanged ? "STATUS_UPDATE" : "PROCESS_UPDATE", changes);
+		if (statusChanged) {
+			statusHistoryRepository.save(WorkStatusHistory.builder()
+					.workRequest(workRequest).changedBy(actor).oldStatus(previousStatus)
+					.newStatus(request.status()).comment(request.comment()).build());
+		}
+
+		Map<String, Object> payload = new LinkedHashMap<>();
+		payload.putAll(changes);
+		payload.put("statusBefore", previousStatus.name());
+		payload.put("statusAfter", request.status().name());
+		payload.put("estimatedHoursTotal", workRequest.getEstimatedHours());
+		payload.put("confirmedHoursTotal", workRequest.getConfirmedHours());
+		payload.put("responsibleOp", workRequest.getOp());
+		payload.put("responsibleJp", workRequest.getJp());
+		payload.put("responsibleName", java.util.stream.Stream.of(workRequest.getOp(), workRequest.getJp())
+				.filter(Objects::nonNull).filter(value -> !value.isBlank()).findFirst().orElse("Công ty"));
+		if (request.comment() != null && !request.comment().isBlank()) {
+			payload.put("comment", request.comment().trim());
+		}
+		recordEvent(workRequest, actor,
+				statusChanged ? EventType.PROCESSING_UPDATED : EventType.PROCESSING_UPDATED, payload);
+		if (statusChanged) {
+			notifyStatusChange(workRequest, previousStatus, request.status());
+		} else {
+			notificationService.create(workRequest.getRequestedBy(), workRequest, NotificationType.STATUS_CHANGED,
+					"Yêu cầu đã được công ty cập nhật",
+					"Công ty đã cập nhật thông tin xử lý cho yêu cầu: " + workRequest.getTitle());
+		}
+		return mapper.toResponse(workRequest);
+	}
+
+	@Transactional
+	public void assignStaff(String email, Long requestId, Long staffId) {
+		User actor = findUser(email);
+		requireRole(actor, "ADMIN");
+		WorkRequest workRequest = findById(requestId);
+		User staff = userRepository.findById(staffId)
+				.orElseThrow(() -> new ResourceNotFoundException("Staff member not found"));
+		requireRole(staff, "STAFF");
+		if (staff.getOrganization() == null || staff.getOrganization().getOrganizationType() != OrganizationType.PROVIDER) {
+			throw new BusinessException("Staff must belong to a provider organization");
+		}
+		if (staffRepository.existsByWorkRequestIdAndStaffId(requestId, staffId)) {
+			throw new BusinessException("Staff member is already assigned", HttpStatus.CONFLICT);
+		}
+		staffRepository.save(WorkRequestStaff.builder()
+				.workRequest(workRequest).staff(staff).assignedBy(actor).build());
+		recordEvent(workRequest, actor, EventType.STAFF_SELECTED, Map.of("staffId", staffId));
+		notificationService.create(staff, workRequest, NotificationType.STATUS_CHANGED,
+				"Work request assigned", "You were assigned to: " + workRequest.getTitle());
+	}
+
+	@Transactional
+	public void removeStaff(String email, Long requestId, Long staffId) {
+		User actor = findUser(email);
+		requireRole(actor, "ADMIN");
+		WorkRequest workRequest = findById(requestId);
+		WorkRequestStaff assignment = staffRepository.findByWorkRequestIdAndStaffId(requestId, staffId)
+				.orElseThrow(() -> new ResourceNotFoundException("Staff assignment not found"));
+		staffRepository.delete(assignment);
+		recordEvent(workRequest, actor, EventType.STAFF_REMOVED, Map.of("staffId", staffId));
+		notificationService.create(assignment.getStaff(), workRequest, NotificationType.STATUS_CHANGED,
+				"Work request assignment removed", "You were removed from: " + workRequest.getTitle());
+	}
+
+	private WorkRequestResponse toResponseForActor(User actor, WorkRequest workRequest) {
+		WorkRequestResponse response = mapper.toResponse(workRequest);
+		boolean canViewProcessing = hasRole(actor, "COMPANY") || hasRole(actor, "ADMIN") || hasRole(actor, "STAFF");
+		String assigneeName = response.assigneeName();
+		if (assigneeName == null || assigneeName.isBlank()) {
+			assigneeName = staffRepository.findAllByWorkRequestId(workRequest.getId()).stream()
+					.map(assignment -> assignment.getStaff().getFullName())
+					.filter(Objects::nonNull)
+					.filter(name -> !name.isBlank())
+					.findFirst()
+					.orElse(null);
+		}
+		return new WorkRequestResponse(response.id(), response.organizationId(), response.requestedById(),
+				response.title(), response.description(), response.requestCode(), response.enteredAt(),
+				response.department(), response.deliveryFormat(), assigneeName, response.jp(), response.op(),
+				response.processingContent(), response.note(), response.status(), response.deadline(), response.originalDeadline(),
+				response.revisionCount(), response.estimatedHours(), response.confirmedHours(), response.createdAt(), response.updatedAt(),
+				response.st1(), response.inputDate(), response.projectManagementNumber(),
+				response.businessDivisionName(), response.departmentContactPerson(), response.projectName(),
+				response.workContent(), response.fileType(), response.desiredDeliveryDate(), response.remarks(),
+				response.progressStatus(), response.companyInputDate(), response.jpHours(), response.opHours(), response.actualWorkHours(),
+				response.createdById(), response.updatedById(), response.createdByName(), response.updatedByName(),
+				response.desiredDeliveryDatetime());
+	}
+
+	private void saveHistory(WorkRequest workRequest, User actor, String actorRole,
+			String actionType, Map<String, ?> changedFields) {
+		if (historyRepository == null) return;
+		String assigneeName = workRequest.getAssigneeName();
+		if (assigneeName == null || assigneeName.isBlank()) {
+			assigneeName = staffRepository.findAllByWorkRequestId(workRequest.getId()).stream()
+					.map(assignment -> assignment.getStaff().getFullName())
+					.filter(Objects::nonNull)
+					.filter(name -> !name.isBlank())
+					.findFirst()
+					.orElse(actor.getFullName());
+		}
+		Map<String, Object> snapshot = changedFields == null ? null : new LinkedHashMap<>();
+		if (changedFields != null) snapshot.putAll(changedFields);
+		historyRepository.save(WorkRequestHistory.builder()
+				.workRequest(workRequest)
+				.actorUser(actor)
+				.actorRole(actorRole)
+				.actionType(actionType)
+				.inputDate("CUSTOMER".equals(actorRole) ? workRequest.getInputDate() : workRequest.getCompanyInputDate())
+				.desiredDeliveryDate(workRequest.getDesiredDeliveryDate())
+				.progressStatus(workRequest.getProgressStatus())
+				.estimatedHours(workRequest.getEstimatedHours())
+				.actualWorkHours(workRequest.getActualWorkHours())
+				.jpHours(workRequest.getJpHours())
+				.opHours(workRequest.getOpHours())
+				.assigneeName(assigneeName)
+				.changedFields(snapshot)
+				.build());
+	}
+
+	private WorkRequest findAccessibleRequest(String email, Long requestId) {
+		return findAccessibleRequest(findUser(email), requestId);
+	}
+
+	private WorkRequest findAccessibleRequest(User actor, Long requestId) {
+		WorkRequest workRequest = findById(requestId);
+		if (hasRole(actor, "COMPANY") || hasRole(actor, "ADMIN")) {
+			return workRequest;
+		}
+		if (hasRole(actor, "CUSTOMER") && actor.getOrganization() != null
+				&& Objects.equals(actor.getOrganization().getId(), workRequest.getOrganization().getId())) {
+			return workRequest;
+		}
+		if (hasRole(actor, "STAFF") && staffRepository.existsByWorkRequestIdAndStaffId(requestId, actor.getId())) {
+			return workRequest;
+		}
+		throw new ResourceNotFoundException("Work request not found");
+	}
+
+	private WorkRequest findById(Long requestId) {
+		return workRequestRepository.findById(requestId)
+				.orElseThrow(() -> new ResourceNotFoundException("Work request not found"));
+	}
+
+	private User findUser(String email) {
+		return userRepository.findByEmailIgnoreCase(email)
+				.or(() -> userRepository.findByUsernameIgnoreCase(email))
+				.orElseThrow(() -> new ResourceNotFoundException("User not found"));
+	}
+
+	private Long customerOrganizationId(User actor) {
+		if (actor.getOrganization() == null || actor.getOrganization().getOrganizationType() != OrganizationType.CUSTOMER) {
+			throw new BusinessException("A customer organization is required", HttpStatus.FORBIDDEN);
+		}
+		return actor.getOrganization().getId();
+	}
+
+	private void requireRole(User user, String roleName) {
+		if (!hasRole(user, roleName)) {
+			throw new BusinessException("User is not authorized to perform this operation", HttpStatus.FORBIDDEN);
+		}
+	}
+
+	private void requireProductionRole(User user) {
+		if (!hasRole(user, "COMPANY") && !hasRole(user, "ADMIN") && !hasRole(user, "STAFF")) {
+			throw new BusinessException("Company access is required", HttpStatus.FORBIDDEN);
+		}
+	}
+
+	private void requireStaffOrAdminCanUpdate(User actor, WorkRequest workRequest) {
+		if (hasRole(actor, "COMPANY") || hasRole(actor, "ADMIN")) {
+			return;
+		}
+		if (!staffRepository.existsByWorkRequestIdAndStaffId(workRequest.getId(), actor.getId())) {
+			throw new ResourceNotFoundException("Work request not found");
+		}
+	}
+
+	private String normalize(String value) {
+		return value == null || value.isBlank() ? null : value.trim();
+	}
+
+	private boolean hasRole(User user, String roleName) {
+		return user.getRoles().stream().anyMatch(role -> roleName.equals(role.getName()));
+	}
+
+	private boolean isAllowedTransition(WorkRequestStatus current, WorkRequestStatus next) {
+		return switch (current) {
+			case SUBMITTED -> next == WorkRequestStatus.ACCEPTED || next == WorkRequestStatus.CANCELLED;
+			case ACCEPTED -> next == WorkRequestStatus.IN_PROGRESS || next == WorkRequestStatus.CANCELLED;
+			case IN_PROGRESS -> next == WorkRequestStatus.REVIEWING || next == WorkRequestStatus.DELIVERED
+					|| next == WorkRequestStatus.CANCELLED;
+			case REVIEWING -> next == WorkRequestStatus.DELIVERED || next == WorkRequestStatus.REVISION_REQUESTED;
+			case DELIVERED -> next == WorkRequestStatus.COMPLETED || next == WorkRequestStatus.REVISION_REQUESTED;
+			case REVISION_REQUESTED -> next == WorkRequestStatus.IN_PROGRESS;
+			case COMPLETED, CANCELLED -> false;
+		};
+	}
+
+	private void recordEvent(WorkRequest workRequest, User actor, EventType eventType, Map<String, ?> payload) {
+		Map<String, Object> eventPayload = new LinkedHashMap<>();
+		eventPayload.putAll(payload);
+		eventRepository.save(WorkRequestEvent.builder()
+				.workRequest(workRequest).actor(actor).eventType(eventType).payload(eventPayload).build());
+	}
+
+	private void notifyStatusChange(WorkRequest workRequest, WorkRequestStatus oldStatus,
+			WorkRequestStatus newStatus) {
+		String message = "Request status changed from " + oldStatus + " to " + newStatus;
+		Set<Long> notifiedUserIds = new java.util.HashSet<>();
+		notifyOnce(notifiedUserIds, workRequest.getRequestedBy(), workRequest, NotificationType.STATUS_CHANGED,
+				"Work request status changed", message);
+		for (WorkRequestStaff assignment : staffRepository.findAllByWorkRequestId(workRequest.getId())) {
+			notifyOnce(notifiedUserIds, assignment.getStaff(), workRequest, NotificationType.STATUS_CHANGED,
+					"Work request status changed", message);
+		}
+	}
+
+	private void notifyAssignees(WorkRequest workRequest, User actor, NotificationType type, String title,
+			String message) {
+		for (WorkRequestStaff assignment : staffRepository.findAllByWorkRequestId(workRequest.getId())) {
+			if (!assignment.getStaff().getId().equals(actor.getId())) {
+				notificationService.create(assignment.getStaff(), workRequest, type, title, message);
+			}
+		}
+	}
+
+	private void notifyCompanyUsers(WorkRequest workRequest, NotificationType type, String title, String message) {
+		Set<Long> recipientIds = new java.util.HashSet<>();
+		for (String role : List.of("COMPANY", "ADMIN", "STAFF")) {
+			for (User recipient : userRepository.findAllByRoles_Name(role)) {
+				if (recipientIds.add(recipient.getId())) {
+					notificationService.create(recipient, workRequest, type, title, message);
+				}
+			}
+		}
+	}
+
+	private void notifyOnce(Set<Long> notifiedUserIds, User recipient, WorkRequest workRequest,
+			NotificationType type, String title, String message) {
+		if (notifiedUserIds.add(recipient.getId())) {
+			notificationService.create(recipient, workRequest, type, title, message);
+		}
+	}
+
+	private <T> void change(Map<String, Map<String, Object>> changes, String name, T oldValue, T newValue,
+			java.util.function.Consumer<T> setter, boolean trim) {
+		if (newValue == null) {
+			return;
+		}
+		T updatedValue = newValue;
+		if (trim && newValue instanceof String stringValue) {
+			@SuppressWarnings("unchecked")
+			T trimmedValue = (T) stringValue.trim();
+			updatedValue = trimmedValue;
+		}
+		if (!Objects.equals(oldValue, updatedValue)) {
+			Map<String, Object> values = new LinkedHashMap<>();
+			values.put("old", oldValue);
+			values.put("new", updatedValue);
+			changes.put(name, values);
+			setter.accept(updatedValue);
+		}
+	}
+}
