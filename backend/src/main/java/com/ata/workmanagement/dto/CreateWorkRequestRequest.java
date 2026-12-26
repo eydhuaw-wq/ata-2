@@ -2,6 +2,7 @@ package com.ata.workmanagement.dto;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
+import jakarta.validation.constraints.PositiveOrZero;
 import java.time.LocalDate;
 import com.ata.workmanagement.common.enums.FileFormat;
 import java.math.BigDecimal;
@@ -25,5 +26,6 @@ public record CreateWorkRequestRequest(@NotBlank @Size(max = 200) String title,
 		BigDecimal jpHours,
 		BigDecimal opHours,
 		BigDecimal estimatedHours,
-		Instant deadlineDatetime) {
+		Instant deadlineDatetime,
+		@PositiveOrZero Integer quantity) {
 }

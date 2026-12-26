@@ -94,6 +94,27 @@ export interface WorkRequest {
   updatedById: number | null;
   createdByName: string | null;
   updatedByName: string | null;
+  quantity: number;
+  requestedByUsername: string | null;
+}
+
+export interface MonthlyWorkRequestStatistics {
+  month: number;
+  quantity: number;
+  actualTime: number;
+  standardTime: number;
+  difference: number;
+}
+
+export interface WorkRequestStatistics {
+  year: number;
+  month: number | null;
+  allYear: boolean;
+  quantity: number;
+  actualTime: number;
+  standardTime: number;
+  difference: number;
+  months: MonthlyWorkRequestStatistics[];
 }
 
 export interface WorkRequestHistory {

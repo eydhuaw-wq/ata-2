@@ -32,6 +32,8 @@ import com.ata.workmanagement.repository.WorkRequestStaffRepository;
 import com.ata.workmanagement.repository.WorkStatusHistoryRepository;
 import com.ata.workmanagement.repository.WorkRequestHistoryRepository;
 import com.ata.workmanagement.dto.WorkRequestHistoryResponse;
+import com.ata.workmanagement.dto.WorkRequestStatisticsResponse;
+import com.ata.workmanagement.dto.MonthlyWorkRequestStatisticsResponse;
 import com.ata.workmanagement.entity.WorkRequestHistory;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -137,6 +139,7 @@ public class WorkRequestService {
 				.jpHours(request.jpHours())
 				.opHours(request.opHours())
 				.estimatedHours(request.estimatedHours())
+				.quantity(request.quantity() == null ? 0 : Math.max(request.quantity(), 0))
 				.status(WorkRequestStatus.SUBMITTED)
 				.revisionCount(0)
 				.createdBy(actor)
@@ -203,6 +206,58 @@ public class WorkRequestService {
 	public WorkRequestResponse get(String email, Long requestId) {
 		User actor = findUser(email);
 		return toResponseForActor(actor, findAccessibleRequest(actor, requestId));
+	}
+
+	@Transactional(readOnly = true)
+	public WorkRequestStatisticsResponse statistics(String email, Integer year, Integer month) {
+		User actor = findUser(email);
+		Long organizationId = null;
+		Long staffId = null;
+		if (!hasRole(actor, "COMPANY") && !hasRole(actor, "ADMIN")) {
+			if (hasRole(actor, "CUSTOMER")) organizationId = customerOrganizationId(actor);
+			else if (hasRole(actor, "STAFF")) staffId = actor.getId();
+		}
+		List<WorkRequest> requests = workRequestRepository.searchFiltered(
+				organizationId, staffId, null, null, null, null);
+		java.util.function.Function<WorkRequest, LocalDate> quantityDate = request ->
+				request.getInputDate() != null ? request.getInputDate() :
+				request.getEnteredAt() != null ? request.getEnteredAt() :
+				request.getCreatedAt() == null ? null : request.getCreatedAt().atZone(java.time.ZoneId.of("Asia/Tokyo")).toLocalDate();
+		java.util.function.Function<WorkRequest, LocalDate> actualDate = request ->
+				request.getCompanyInputDate() != null ? request.getCompanyInputDate() : request.getDesiredDeliveryDate();
+
+		java.util.List<MonthlyWorkRequestStatisticsResponse> months = new java.util.ArrayList<>();
+		for (int m = 1; m <= 12; m++) {
+			final int selectedMonth = m;
+			int quantity = requests.stream()
+					.filter(request -> quantityDate.apply(request) != null
+							&& quantityDate.apply(request).getYear() == year
+							&& quantityDate.apply(request).getMonthValue() == selectedMonth)
+					.mapToInt(request -> request.getQuantity() == null ? 0 : request.getQuantity())
+					.sum();
+			java.math.BigDecimal actual = requests.stream()
+					.filter(request -> actualDate.apply(request) != null
+							&& actualDate.apply(request).getYear() == year
+							&& actualDate.apply(request).getMonthValue() == selectedMonth
+							&& (request.getStatus() == WorkRequestStatus.DELIVERED
+								|| request.getStatus() == WorkRequestStatus.COMPLETED))
+					.map(request -> request.getActualWorkHours() == null ? java.math.BigDecimal.ZERO : request.getActualWorkHours())
+					.reduce(java.math.BigDecimal.ZERO, java.math.BigDecimal::add);
+			java.math.BigDecimal standard = java.math.BigDecimal.valueOf(quantity * 160L);
+			months.add(new MonthlyWorkRequestStatisticsResponse(m, quantity, actual, standard, standard.subtract(actual)));
+		}
+		if (month != null) {
+			MonthlyWorkRequestStatisticsResponse selected = months.get(month - 1);
+			return new WorkRequestStatisticsResponse(year, month, false, selected.quantity(),
+					selected.actualTime(), selected.standardTime(), selected.difference(), java.util.List.of(selected));
+		}
+		int totalQuantity = months.stream().mapToInt(MonthlyWorkRequestStatisticsResponse::quantity).sum();
+		java.math.BigDecimal totalActual = months.stream().map(MonthlyWorkRequestStatisticsResponse::actualTime)
+				.reduce(java.math.BigDecimal.ZERO, java.math.BigDecimal::add);
+		java.math.BigDecimal totalStandard = months.stream().map(MonthlyWorkRequestStatisticsResponse::standardTime)
+				.reduce(java.math.BigDecimal.ZERO, java.math.BigDecimal::add);
+		return new WorkRequestStatisticsResponse(year, null, true, totalQuantity, totalActual, totalStandard,
+				totalStandard.subtract(totalActual), months);
 	}
 
 	@Transactional(readOnly = true)
@@ -343,6 +398,8 @@ public class WorkRequestService {
 				workRequest::setRemarks, false);
 		change(changes, "inputDate", workRequest.getInputDate(), request.inputDate(),
 				workRequest::setInputDate, false);
+		change(changes, "quantity", workRequest.getQuantity(), request.quantity(),
+				workRequest::setQuantity, false);
 		if (request.deadlineDatetime() != null) {
 			change(changes, "desiredDeliveryDatetime", workRequest.getDesiredDeliveryDatetime(),
 					request.deadlineDatetime(), workRequest::setDesiredDeliveryDatetime, false);
@@ -565,7 +622,8 @@ public class WorkRequestService {
 				response.workContent(), response.fileType(), response.desiredDeliveryDate(), response.remarks(),
 				response.progressStatus(), response.companyInputDate(), response.jpHours(), response.opHours(), response.actualWorkHours(),
 				response.createdById(), response.updatedById(), response.createdByName(), response.updatedByName(),
-				response.desiredDeliveryDatetime());
+				response.desiredDeliveryDatetime(), workRequest.getQuantity(),
+				workRequest.getRequestedBy() == null ? null : workRequest.getRequestedBy().getUsername());
 	}
 
 	private void saveHistory(WorkRequest workRequest, User actor, String actorRole,

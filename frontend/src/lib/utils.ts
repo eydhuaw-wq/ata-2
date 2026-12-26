@@ -77,6 +77,10 @@ export function formatFullTimestamp(value: string | null | undefined) {
   return `${parts.day}/${parts.month}/${parts.year} ${parts.hour}:${parts.minute}`;
 }
 
+export function formatHistoryDateTime(value: string | null | undefined) {
+  return formatFullTimestamp(value);
+}
+
 export function formatHistoryTimestamp(value: string | null | undefined) {
   if (!value) return "—";
   const date = new Date(value);

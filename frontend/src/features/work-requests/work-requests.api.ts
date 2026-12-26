@@ -9,15 +9,16 @@ import type {
   WorkRequestHistory,
   WorkStatusHistory,
   WorkListOption,
+  WorkRequestStatistics,
 } from "@/types/api";
 
 export const workRequestsApi = {
   list: (params?: { status?: RequestStatus; search?: string; month?: number; year?: number }) =>
     getData<WorkRequest[]>("/work-requests", params),
   get: (id: number) => getData<WorkRequest>(`/work-requests/${id}`),
-  create: async (body: { title: string; description: string; deadline: string | null; deadlineDatetime?: string | null; requestCode?: string | null; department: string | null; deliveryFormat: FileFormat | null; note: string | null }) =>
+  create: async (body: { title: string; description: string; deadline: string | null; deadlineDatetime?: string | null; requestCode?: string | null; department: string | null; deliveryFormat: FileFormat | null; note: string | null; quantity?: number | null }) =>
     (await api.post<ApiResponse<WorkRequest>>("/work-requests", body)).data.data,
-  update: async (id: number, body: { title?: string; description?: string; deadline?: string | null; deadlineDatetime?: string | null; requestCode?: string; department?: string | null; deliveryFormat?: FileFormat | null; note?: string | null; comment?: string }) =>
+  update: async (id: number, body: { title?: string; description?: string; deadline?: string | null; deadlineDatetime?: string | null; requestCode?: string; department?: string | null; deliveryFormat?: FileFormat | null; note?: string | null; quantity?: number | null; comment?: string }) =>
     (await api.patch<ApiResponse<WorkRequest>>(`/work-requests/${id}`, body)).data.data,
   updateStatus: async (id: number, status: RequestStatus, comment?: string) =>
     (await api.patch<ApiResponse<WorkRequest>>(`/work-requests/${id}/status`, { status, comment })).data.data,
@@ -40,6 +41,8 @@ export const workRequestsApi = {
   statusHistory: (id: number) => getData<WorkStatusHistory[]>(`/work-requests/${id}/status-history`),
   events: (id: number) => getData<WorkRequestEvent[]>(`/work-requests/${id}/events`),
   history: (id: number) => getData<WorkRequestHistory[]>(`/work-requests/${id}/history`),
+  statistics: (year: number, month?: number) =>
+    getData<WorkRequestStatistics>(`/work-requests/statistics?year=${year}${month ? `&month=${month}` : ""}`),
   assignStaff: (requestId: number, staffId: number) => api.post(`/work-requests/${requestId}/staff/${staffId}`),
   removeStaff: (requestId: number, staffId: number) => api.delete(`/work-requests/${requestId}/staff/${staffId}`),
 };

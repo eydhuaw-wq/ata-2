@@ -4,6 +4,7 @@ import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.time.LocalDate;
 import java.time.Instant;
+import jakarta.validation.constraints.PositiveOrZero;
 import com.ata.workmanagement.common.enums.FileFormat;
 import java.math.BigDecimal;
 
@@ -24,11 +25,12 @@ public record UpdateWorkRequestRequest(@Size(max = 200) @Pattern(regexp = "(?s).
 		FileFormat fileType,
 		LocalDate desiredDeliveryDate,
 		String remarks,
-		Instant deadlineDatetime) {
+		Instant deadlineDatetime,
+		@PositiveOrZero Integer quantity) {
 	public UpdateWorkRequestRequest(String title, String description, LocalDate deadline,
 			String requestCode, String department, FileFormat deliveryFormat,
 			String note, String comment) {
 		this(title, description, deadline, requestCode, department, deliveryFormat, note, comment,
-				null, null, null, null, null, null, null, null, null, null, null);
+				null, null, null, null, null, null, null, null, null, null, null, null);
 	}
 }

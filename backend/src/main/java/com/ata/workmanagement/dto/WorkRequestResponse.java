@@ -15,5 +15,6 @@ public record WorkRequestResponse(Long id, Long organizationId, Long requestedBy
 		String departmentContactPerson, String projectName, String workContent, String fileType,
 		LocalDate desiredDeliveryDate, String remarks, String progressStatus, LocalDate companyInputDate,
 		BigDecimal jpHours, BigDecimal opHours, BigDecimal actualWorkHours, Long createdById,
-		Long updatedById, String createdByName, String updatedByName, Instant desiredDeliveryDatetime) {
+		Long updatedById, String createdByName, String updatedByName, Instant desiredDeliveryDatetime,
+		Integer quantity, String requestedByUsername) {
 }

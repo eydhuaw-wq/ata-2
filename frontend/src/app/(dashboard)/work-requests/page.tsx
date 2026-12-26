@@ -16,7 +16,7 @@ import {
   FormSelect,
   FormTextarea,
 } from "@/components/ui/form-field";
-import { formatDateTime, formatFullTimestamp, formatHours, toDateInput, toDateTimeInput } from "@/lib/utils";
+import { formatDateTime, formatHistoryDateTime, formatHours, toDateInput, toDateTimeInput } from "@/lib/utils";
 import type { RequestStatus, WorkRequest } from "@/types/api";
 import { useAuthStore } from "@/stores/auth-store";
 import { toast } from "sonner";
@@ -92,6 +92,10 @@ function WorkRequestsContent() {
   const [deadline, setDeadline] = useState("");
   const [note, setNote] = useState("");
   const [revisionNote, setRevisionNote] = useState("");
+  const [quantity, setQuantity] = useState("0");
+  const now = new Date();
+  const [statsYear, setStatsYear] = useState(now.getFullYear());
+  const [statsMonth, setStatsMonth] = useState<number | "">(now.getMonth() + 1);
 
   const [processingStatus, setProcessingStatus] = useState<RequestStatus | "">(
     "",
@@ -133,6 +137,10 @@ function WorkRequestsContent() {
     queryFn: staffApi.list,
     enabled: isCompany,
   });
+  const statistics = useQuery({
+    queryKey: ["work-request-statistics", statsYear, statsMonth],
+    queryFn: () => workRequestsApi.statistics(statsYear, statsMonth === "" ? undefined : statsMonth),
+  });
 
   const filtered = useMemo(() => query.data ?? [], [query.data]);
   const selectedRequest = selected.data ?? null;
@@ -140,6 +148,7 @@ function WorkRequestsContent() {
     if (!selectedRequest || createMode) return;
     queueMicrotask(() => {
       setRequestCode(selectedRequest.requestCode ?? "");
+      setQuantity(String(selectedRequest.quantity ?? 0));
       setFormDepartment(selectedRequest.department ?? "");
       setProjectTitle(selectedRequest.title);
       setProjectDescription(selectedRequest.description);
@@ -170,6 +179,7 @@ function WorkRequestsContent() {
     setDeadline("");
     setNote("");
     setRevisionNote("");
+    setQuantity("0");
     setProcessingStatus("");
     setEstimatedHours("");
     setActualHours("");
@@ -238,6 +248,7 @@ function WorkRequestsContent() {
             department: formDepartment.trim() || null,
             deliveryFormat,
             note: note.trim() || null,
+            quantity: quantity === "" ? 0 : Number(quantity),
             comment: revisionNote.trim() || "Khách hàng cập nhật yêu cầu",
           })
         : workRequestsApi.create({
@@ -251,10 +262,12 @@ function WorkRequestsContent() {
             department: formDepartment.trim() || null,
             deliveryFormat,
             note: note.trim() || null,
+            quantity: quantity === "" ? 0 : Number(quantity),
           }),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["work-requests"] });
       await queryClient.invalidateQueries({ queryKey: ["work-request"] });
+      await queryClient.invalidateQueries({ queryKey: ["work-request-statistics"] });
       await queryClient.invalidateQueries({
         queryKey: ["work-request", selectedId, "history"],
       });
@@ -444,6 +457,44 @@ function WorkRequestsContent() {
         title={isCompany ? "Quản lý yêu cầu công việc" : "Yêu cầu công việc"}
         description="Danh sách, nhập liệu và lịch sử trên cùng một trang."
       />
+      <Card className="mb-5">
+        <div className="flex flex-col gap-4 p-4 md:flex-row md:items-center md:justify-between">
+          <div className="flex flex-wrap items-end gap-3">
+            <FormSelect label="年" aria-label="Năm thống kê" value={String(statsYear)} onChange={(event) => setStatsYear(Number(event.target.value))} className="w-[110px]">
+              {Array.from({ length: 6 }, (_, i) => statsYear - 3 + i).map((year) => (
+                <option key={year} value={year}>{year}</option>
+              ))}
+            </FormSelect>
+            <FormSelect label="月" aria-label="Tháng thống kê" value={statsMonth === "" ? "" : String(statsMonth)} onChange={(event) => setStatsMonth(event.target.value ? Number(event.target.value) : "")} className="w-[110px]">
+              <option value="">Cả năm</option>
+              {Array.from({ length: 12 }, (_, i) => i + 1).map((month) => (
+                <option key={month} value={month}>{month}月</option>
+              ))}
+            </FormSelect>
+          </div>
+          {statistics.isPending ? (
+            <p className="text-sm text-muted">Đang tải thống kê…</p>
+          ) : statistics.isError ? (
+            <p className="text-sm text-red-600">Không thể tải thống kê.</p>
+          ) : (
+            <div className="grid flex-1 grid-cols-2 gap-3 md:max-w-[760px] md:grid-cols-4">
+              {[
+                ["数量", statistics.data?.quantity ?? 0, "text-ink", ""],
+                ["実時間", statistics.data?.actualTime ?? 0, "text-blue-700", "h"],
+                ["時間", statistics.data?.standardTime ?? 0, "text-slate-700", "h"],
+                ["過不足", statistics.data?.difference ?? 0, (statistics.data?.difference ?? 0) > 0 ? "text-red-600" : (statistics.data?.difference ?? 0) < 0 ? "text-emerald-600" : "text-slate-700", "h"],
+              ].map(([label, value, color, unit]) => (
+                <div key={String(label)} className="rounded-xl border border-line bg-slate-50/70 px-4 py-3">
+                  <p className="text-[11px] font-bold text-muted">{label}</p>
+                  <p className={`mt-1 text-xl font-bold ${color}`}>
+                    {String(label) === "過不足" && Number(value) > 0 ? "+" : ""}{value}{unit}
+                  </p>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </Card>
       {successMessage && (
         <div
           role="status"
@@ -595,7 +646,7 @@ function WorkRequestsContent() {
                           request.department ??
                           "—"}
                       </td>
-                      <td>{request.departmentContactPerson ?? "—"}</td>
+                      <td>{isCustomer ? (request.requestedByUsername ?? "—") : (request.departmentContactPerson ?? "—")}</td>
                       <td>{request.projectName ?? request.title}</td>
                       <td>
                         <p
@@ -841,6 +892,14 @@ function WorkRequestsContent() {
                     value={projectTitle}
                     onChange={(event) => setProjectTitle(event.target.value)}
                   />
+                  <FormInput
+                    label="数量"
+                    type="number"
+                    min="0"
+                    step="1"
+                    value={quantity}
+                    onChange={(event) => setQuantity(event.target.value)}
+                  />
                   <FormSelect
                     label="Định dạng bàn giao"
                     value={deliveryFormat}
@@ -983,7 +1042,7 @@ function WorkRequestsContent() {
                           </div>
                           <p className="flex items-center gap-1 text-[11px] text-muted">
                             <Clock3 size={12} />
-                            {formatFullTimestamp(activity.time)}
+                            {formatHistoryDateTime(activity.time)}
                           </p>
                         </div>
                         <p className="mt-3 text-xs text-slate-700">

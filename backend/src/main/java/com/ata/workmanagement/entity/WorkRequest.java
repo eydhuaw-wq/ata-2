@@ -138,6 +138,10 @@ public class WorkRequest extends AuditableEntity {
 	@Builder.Default
 	private Integer revisionCount = 0;
 
+	@Column(nullable = false)
+	@Builder.Default
+	private Integer quantity = 0;
+
 	@Column(name = "estimated_hours", precision = 8, scale = 2)
 	private BigDecimal estimatedHours;
 

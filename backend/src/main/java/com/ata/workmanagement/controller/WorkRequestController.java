@@ -11,6 +11,7 @@ import com.ata.workmanagement.dto.WorkRequestEventResponse;
 import com.ata.workmanagement.dto.WorkRequestRevisionResponse;
 import com.ata.workmanagement.dto.WorkRequestResponse;
 import com.ata.workmanagement.dto.WorkStatusHistoryResponse;
+import com.ata.workmanagement.dto.WorkRequestStatisticsResponse;
 import com.ata.workmanagement.dto.WorkRequestHistoryResponse;
 import com.ata.workmanagement.service.WorkRequestService;
 import jakarta.validation.Valid;
@@ -36,6 +37,14 @@ import org.springframework.data.domain.Pageable;
 public class WorkRequestController {
 
 	private final WorkRequestService workRequestService;
+
+	@GetMapping("/statistics")
+	public ApiResponse<WorkRequestStatisticsResponse> statistics(@AuthenticationPrincipal String email,
+			@RequestParam Integer year,
+			@RequestParam(required = false) Integer month) {
+		return ApiResponse.success("Work request statistics retrieved successfully",
+				workRequestService.statistics(email, year, month));
+	}
 
 	@PostMapping
 	public ApiResponse<WorkRequestResponse> create(@AuthenticationPrincipal String email,

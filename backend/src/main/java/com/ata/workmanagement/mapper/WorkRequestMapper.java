@@ -23,6 +23,7 @@ public interface WorkRequestMapper {
 	@Mapping(target = "updatedById", source = "updatedBy.id")
 	@Mapping(target = "createdByName", expression = "java(workRequest.getCreatedBy() == null ? null : workRequest.getCreatedBy().getFullName())")
 	@Mapping(target = "updatedByName", expression = "java(workRequest.getUpdatedBy() == null ? null : workRequest.getUpdatedBy().getFullName())")
+	@Mapping(target = "requestedByUsername", expression = "java(workRequest.getRequestedBy() == null ? null : workRequest.getRequestedBy().getUsername())")
 	WorkRequestResponse toResponse(WorkRequest workRequest);
 
 	@Mapping(target = "revisedBy", source = "revisedBy.id")
