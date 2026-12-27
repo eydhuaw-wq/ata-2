@@ -1,13 +1,15 @@
 export type Role = "COMPANY" | "CUSTOMER" | "ADMIN" | "STAFF";
 export type RequestStatus =
-  | "SUBMITTED"
-  | "ACCEPTED"
-  | "IN_PROGRESS"
-  | "REVIEWING"
-  | "DELIVERED"
-  | "REVISION_REQUESTED"
-  | "COMPLETED"
-  | "CANCELLED";
+  | "ATA_INPUT"
+  | "ATA_CORRECTING"
+  | "ATA_INTERNAL_1"
+  | "ATA_INTERNAL_2"
+  | "ATA_INTERNAL_3"
+  | "ATA_INTERNAL_4"
+  | "ATA_COMPLETED"
+  | "DTP_RECEIVED_PENDING"
+  | "DTP_IN_PROGRESS"
+  | "DTP_DELIVERED";
 export type FileFormat = "PDF" | "MP4" | "DOCX" | "XLSX" | "PPTX" | "AI" | "PSD" | "JPG" | "PNG" | "OTHER";
 export type NotificationType =
   | "NEW_REQUEST"

@@ -50,7 +50,7 @@ public class DashboardServiceImpl implements DashboardService {
 			long count = workRequestRepository.countByStatus(status);
 			byStatus.put(status, count);
 			total += count;
-			if (status != WorkRequestStatus.COMPLETED && status != WorkRequestStatus.CANCELLED) {
+			if (status != WorkRequestStatus.ATA_COMPLETED) {
 				active += count;
 			}
 		}

@@ -127,13 +127,13 @@ public class DemoDataInitializer implements ApplicationRunner {
 
 		getOrCreateWorkRequest(customerOrganization, customer,
 				"Thiết kế chiến dịch mùa hè", "Thiết kế bộ hình mạng xã hội, banner và ấn phẩm quảng cáo cho chiến dịch ra mắt mùa hè.",
-				WorkRequestStatus.SUBMITTED, LocalDate.now().plusDays(14), null, BigDecimal.ZERO);
+				WorkRequestStatus.ATA_INPUT, LocalDate.now().plusDays(14), null, BigDecimal.ZERO);
 		WorkRequest inProgressRequest = getOrCreateWorkRequest(customerOrganization, customer,
 				"Địa phương hóa catalogue sản phẩm", "Dịch catalogue sang tiếng Nhật và chuẩn bị bố cục kỹ thuật dành cho thị trường Nhật Bản.",
-				WorkRequestStatus.IN_PROGRESS, LocalDate.now().plusDays(7), new BigDecimal("18.00"), BigDecimal.ZERO);
+				WorkRequestStatus.DTP_IN_PROGRESS, LocalDate.now().plusDays(7), new BigDecimal("18.00"), BigDecimal.ZERO);
 		WorkRequest deliveredRequest = getOrCreateWorkRequest(customerOrganization, customer,
 				"Thiết kế hồ sơ năng lực công ty", "Xây dựng slide thuyết trình chuyên nghiệp giới thiệu hồ sơ năng lực và dự án tiêu biểu.",
-				WorkRequestStatus.DELIVERED, LocalDate.now().minusDays(1), new BigDecimal("10.00"),
+				WorkRequestStatus.DTP_DELIVERED, LocalDate.now().minusDays(1), new BigDecimal("10.00"),
 				new BigDecimal("8.50"));
 
 		seedAssignment(inProgressRequest, japaneseStaff, admin);
@@ -141,9 +141,9 @@ public class DemoDataInitializer implements ApplicationRunner {
 		seedAssignment(deliveredRequest, technicalStaff, admin);
 		seedEstimate(inProgressRequest, admin, new BigDecimal("18.00"), "Ước lượng dự án địa phương hóa catalogue");
 		seedEstimate(deliveredRequest, admin, new BigDecimal("10.00"), "Ước lượng dự án hồ sơ năng lực");
-		seedStatus(inProgressRequest, admin, WorkRequestStatus.ACCEPTED, "Công ty đã tiếp nhận yêu cầu");
-		seedStatus(inProgressRequest, admin, WorkRequestStatus.IN_PROGRESS, "Bắt đầu triển khai sản xuất");
-		seedStatus(deliveredRequest, admin, WorkRequestStatus.DELIVERED, "Đã bàn giao sản phẩm cho khách hàng");
+		seedStatus(inProgressRequest, admin, WorkRequestStatus.DTP_RECEIVED_PENDING, "Công ty đã tiếp nhận yêu cầu");
+		seedStatus(inProgressRequest, admin, WorkRequestStatus.DTP_IN_PROGRESS, "Bắt đầu triển khai sản xuất");
+		seedStatus(deliveredRequest, admin, WorkRequestStatus.DTP_DELIVERED, "Đã bàn giao sản phẩm cho khách hàng");
 		seedTimeEntry(inProgressRequest, japaneseStaff, new BigDecimal("3.50"), "Kiểm tra bản dịch tiếng Nhật");
 		seedTimeEntry(inProgressRequest, technicalStaff, new BigDecimal("2.00"), "Chuẩn bị bố cục kỹ thuật");
 		seedTimeEntry(deliveredRequest, technicalStaff, new BigDecimal("8.50"), "Sản xuất bản trình bày hồ sơ năng lực");

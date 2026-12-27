@@ -2,26 +2,30 @@ import { cn } from "@/lib/utils";
 import type { RequestStatus } from "@/types/api";
 
 const statusClasses: Record<RequestStatus, string> = {
-  SUBMITTED: "bg-blue-50 text-blue-700 ring-blue-200",
-  ACCEPTED: "bg-indigo-50 text-indigo-700 ring-indigo-200",
-  IN_PROGRESS: "bg-orange-50 text-orange-700 ring-orange-200",
-  REVIEWING: "bg-purple-50 text-purple-700 ring-purple-200",
-  DELIVERED: "bg-cyan-50 text-cyan-700 ring-cyan-200",
-  REVISION_REQUESTED: "bg-red-50 text-red-700 ring-red-200",
-  COMPLETED: "bg-emerald-50 text-emerald-700 ring-emerald-200",
-  CANCELLED: "bg-slate-100 text-slate-600 ring-slate-200",
+  ATA_INPUT: "bg-blue-50 text-blue-700 ring-blue-200",
+  ATA_CORRECTING: "bg-purple-50 text-purple-700 ring-purple-200",
+  ATA_INTERNAL_1: "bg-purple-50 text-purple-700 ring-purple-200",
+  ATA_INTERNAL_2: "bg-purple-50 text-purple-700 ring-purple-200",
+  ATA_INTERNAL_3: "bg-purple-50 text-purple-700 ring-purple-200",
+  ATA_INTERNAL_4: "bg-purple-50 text-purple-700 ring-purple-200",
+  ATA_COMPLETED: "bg-emerald-50 text-emerald-700 ring-emerald-200",
+  DTP_RECEIVED_PENDING: "bg-indigo-50 text-indigo-700 ring-indigo-200",
+  DTP_IN_PROGRESS: "bg-orange-50 text-orange-700 ring-orange-200",
+  DTP_DELIVERED: "bg-cyan-50 text-cyan-700 ring-cyan-200",
 };
 
 export function StatusBadge({ status, className }: { status: RequestStatus; className?: string }) {
   const labels: Record<RequestStatus, string> = {
-    SUBMITTED: "Đã gửi",
-    ACCEPTED: "Đã tiếp nhận",
-    IN_PROGRESS: "Đang xử lý",
-    REVIEWING: "Đang kiểm tra",
-    DELIVERED: "Đã bàn giao",
-    REVISION_REQUESTED: "Yêu cầu chỉnh sửa",
-    COMPLETED: "Hoàn thành",
-    CANCELLED: "Đã hủy",
+    ATA_INPUT: "入稿",
+    ATA_CORRECTING: "校正中",
+    ATA_INTERNAL_1: "内校１",
+    ATA_INTERNAL_2: "内校２",
+    ATA_INTERNAL_3: "内校３",
+    ATA_INTERNAL_4: "内校４",
+    ATA_COMPLETED: "完了",
+    DTP_RECEIVED_PENDING: "受注→未作業",
+    DTP_IN_PROGRESS: "作業中",
+    DTP_DELIVERED: "納品済",
   };
   return <span className={cn("inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-bold ring-1 ring-inset", statusClasses[status], className)}>{labels[status]}</span>;
 }

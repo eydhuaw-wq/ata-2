@@ -1,9 +1,10 @@
 "use client";
 
 import { Suspense, useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
-import { Check, Clock3, Search, SlidersHorizontal, UserRound, Building2, X } from "lucide-react";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Clock3, Search, SlidersHorizontal, UserRound, Building2, X } from "lucide-react";
 import { workRequestsApi } from "@/features/work-requests/work-requests.api";
 import { staffApi } from "@/features/staff/staff.api";
 import { PageHeader } from "@/components/ui/page-header";
@@ -22,14 +23,16 @@ import { useAuthStore } from "@/stores/auth-store";
 import { toast } from "sonner";
 
 const statuses: RequestStatus[] = [
-  "SUBMITTED",
-  "ACCEPTED",
-  "IN_PROGRESS",
-  "REVIEWING",
-  "DELIVERED",
-  "REVISION_REQUESTED",
-  "COMPLETED",
-  "CANCELLED",
+  "ATA_INPUT",
+  "ATA_CORRECTING",
+  "ATA_INTERNAL_1",
+  "ATA_INTERNAL_2",
+  "ATA_INTERNAL_3",
+  "ATA_INTERNAL_4",
+  "ATA_COMPLETED",
+  "DTP_RECEIVED_PENDING",
+  "DTP_IN_PROGRESS",
+  "DTP_DELIVERED",
 ];
 const formats = [
   "PDF",
@@ -44,14 +47,25 @@ const formats = [
   "OTHER",
 ] as const;
 const statusLabels: Record<RequestStatus, string> = {
-  SUBMITTED: "Đã gửi",
-  ACCEPTED: "Đã tiếp nhận",
-  IN_PROGRESS: "Đang xử lý",
-  REVIEWING: "Đang kiểm tra",
-  DELIVERED: "Đã bàn giao",
-  REVISION_REQUESTED: "Yêu cầu chỉnh sửa",
-  COMPLETED: "Hoàn thành",
-  CANCELLED: "Đã hủy",
+  ATA_INPUT: "入稿",
+  ATA_CORRECTING: "校正中",
+  ATA_INTERNAL_1: "内校１",
+  ATA_INTERNAL_2: "内校２",
+  ATA_INTERNAL_3: "内校３",
+  ATA_INTERNAL_4: "内校４",
+  ATA_COMPLETED: "完了",
+  DTP_RECEIVED_PENDING: "受注→未作業",
+  DTP_IN_PROGRESS: "作業中",
+  DTP_DELIVERED: "納品済",
+};
+
+const validDtpStatuses = (status: RequestStatus): RequestStatus[] => {
+  if ([ "ATA_INPUT", "ATA_INTERNAL_1", "ATA_INTERNAL_2", "ATA_INTERNAL_3", "ATA_INTERNAL_4" ].includes(status)) {
+    return ["DTP_RECEIVED_PENDING"];
+  }
+  if (status === "DTP_RECEIVED_PENDING") return ["DTP_IN_PROGRESS"];
+  if (status === "DTP_IN_PROGRESS") return ["DTP_DELIVERED"];
+  return [];
 };
 
 export default function WorkRequestsPage() {
@@ -75,13 +89,33 @@ function WorkRequestsContent() {
   const [status, setStatus] = useState<RequestStatus | "ALL">("ALL");
   const [month, setMonth] = useState<number | "">("");
   const [year, setYear] = useState<number | "">("");
+  const [assigneeId, setAssigneeId] = useState<number | "">("");
+  const [projectNameFilter, setProjectNameFilter] = useState("");
   const [page, setPage] = useState(1);
   const [selectedId, setSelectedId] = useState<number | null>(() => {
     const value = searchParams.get("selectedId");
     return value && Number.isFinite(Number(value)) ? Number(value) : null;
   });
   const [createMode, setCreateMode] = useState(isCustomer && !searchParams.get("selectedId"));
-  const [successMessage, setSuccessMessage] = useState("");
+  const [historyCollapsed, setHistoryCollapsed] = useState(
+    () => typeof window !== "undefined" && localStorage.getItem("work-request-history-collapsed") === "1",
+  );
+  const [statisticsCollapsed, setStatisticsCollapsed] = useState(false);
+  const [editorCollapsed, setEditorCollapsed] = useState(false);
+  const topPanelsCollapsed = editorCollapsed && statisticsCollapsed;
+  const toggleTopPanels = () => {
+    const next = !topPanelsCollapsed;
+    setEditorCollapsed(next);
+    setStatisticsCollapsed(next);
+  };
+
+  const toggleHistory = () => {
+    setHistoryCollapsed((collapsed) => {
+      const next = !collapsed;
+      localStorage.setItem("work-request-history-collapsed", next ? "1" : "0");
+      return next;
+    });
+  };
 
   const [requestCode, setRequestCode] = useState("");
   const [formDepartment, setFormDepartment] = useState("");
@@ -100,6 +134,7 @@ function WorkRequestsContent() {
   const [processingStatus, setProcessingStatus] = useState<RequestStatus | "">(
     "",
   );
+  const [customerStatus, setCustomerStatus] = useState<RequestStatus | "">("");
   const [estimatedHours, setEstimatedHours] = useState("");
   const [actualHours, setActualHours] = useState("");
   const [processingContent, setProcessingContent] = useState("");
@@ -108,13 +143,15 @@ function WorkRequestsContent() {
   const [companyInputDate, setCompanyInputDate] = useState("");
 
   const query = useQuery({
-    queryKey: ["work-requests", { status, search, month, year }],
+    queryKey: ["work-requests", { status, search, month, year, assigneeId, projectNameFilter }],
     queryFn: () =>
       workRequestsApi.list({
         status: status === "ALL" ? undefined : status,
         search: search.trim() || undefined,
         month: month || undefined,
         year: year || undefined,
+        assigneeId: assigneeId || undefined,
+        projectName: projectNameFilter.trim() || undefined,
       }),
   });
   const selected = useQuery({
@@ -125,6 +162,11 @@ function WorkRequestsContent() {
   const history = useQuery({
     queryKey: ["work-request", selectedId, "history"],
     queryFn: () => workRequestsApi.history(selectedId!),
+    enabled: selectedId !== null,
+  });
+  const statusHistory = useQuery({
+    queryKey: ["work-request", selectedId, "status-history"],
+    queryFn: () => workRequestsApi.statusHistory(selectedId!),
     enabled: selectedId !== null,
   });
   const events = useQuery({
@@ -141,9 +183,43 @@ function WorkRequestsContent() {
     queryKey: ["work-request-statistics", statsYear, statsMonth],
     queryFn: () => workRequestsApi.statistics(statsYear, statsMonth === "" ? undefined : statsMonth),
   });
+  const monthlyQuantityMutation = useMutation({
+    mutationFn: (quantity: number) =>
+      workRequestsApi.updateMonthlyQuantity(statsYear, statsMonth as number, quantity),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["work-request-statistics"] });
+      toast.success("Đã lưu Quantity theo tháng");
+    },
+    onError: () => toast.error("Không thể lưu Quantity"),
+  });
 
   const filtered = useMemo(() => query.data ?? [], [query.data]);
   const selectedRequest = selected.data ?? null;
+  const deliveredCount = useMemo(
+    () => (statusHistory.data ?? []).filter((item) => item.newStatus === "DTP_DELIVERED").length,
+    [statusHistory.data],
+  );
+  const validAtaStatuses = useMemo((): RequestStatus[] => {
+    if (!selectedRequest) return [];
+    if (selectedRequest.status === "ATA_INPUT") return [];
+    if (selectedRequest.status === "DTP_DELIVERED") {
+      const options: RequestStatus[] = deliveredCount >= 1 ? ["ATA_COMPLETED"] : [];
+      if (deliveredCount <= 4) options.unshift("ATA_CORRECTING");
+      return options;
+    }
+    if (selectedRequest.status === "ATA_CORRECTING") {
+      const internalStatuses: RequestStatus[] = [
+        "ATA_INTERNAL_1",
+        "ATA_INTERNAL_2",
+        "ATA_INTERNAL_3",
+        "ATA_INTERNAL_4",
+      ];
+      return deliveredCount >= 1 && deliveredCount <= 4
+        ? [internalStatuses[deliveredCount - 1]]
+        : [];
+    }
+    return [];
+  }, [deliveredCount, selectedRequest]);
   useEffect(() => {
     if (!selectedRequest || createMode) return;
     queueMicrotask(() => {
@@ -155,7 +231,8 @@ function WorkRequestsContent() {
       setDeliveryFormat(selectedRequest.deliveryFormat ?? "OTHER");
       setDeadline(toDateInput(selectedRequest.deadline));
       setNote(selectedRequest.note ?? "");
-      setProcessingStatus(selectedRequest.status);
+      setProcessingStatus(validDtpStatuses(selectedRequest.status)[0] ?? selectedRequest.status);
+      setCustomerStatus(validAtaStatuses[0] ?? selectedRequest.status);
       setEstimatedHours(selectedRequest.estimatedHours == null ? "" : String(selectedRequest.estimatedHours));
       setActualHours(selectedRequest.confirmedHours == null ? "" : String(selectedRequest.confirmedHours));
       setJp(selectedRequest.jp ?? "");
@@ -163,7 +240,7 @@ function WorkRequestsContent() {
       setProcessingContent(selectedRequest.processingContent ?? "");
       setCompanyInputDate(toDateInput(selectedRequest.companyInputDate));
     });
-  }, [selectedRequest, createMode]);
+  }, [selectedRequest, createMode, validAtaStatuses]);
   const pageSize = 9;
   const rows = filtered.slice((page - 1) * pageSize, page * pageSize);
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
@@ -190,7 +267,6 @@ function WorkRequestsContent() {
   };
 
   const selectRequest = (request: WorkRequest) => {
-    setSuccessMessage("");
     setCreateMode(false);
     setSelectedId(request.id);
     setRequestCode(request.requestCode ?? "");
@@ -235,9 +311,9 @@ function WorkRequestsContent() {
   };
 
   const customerMutation = useMutation({
-    mutationFn: () =>
-      selectedId !== null && !createMode
-        ? workRequestsApi.update(selectedId, {
+    mutationFn: async () => {
+      if (selectedId !== null && !createMode) {
+        const updated = await workRequestsApi.update(selectedId, {
             title: projectTitle.trim(),
             description: projectDescription.trim(),
             deadline: deadline || null,
@@ -250,20 +326,30 @@ function WorkRequestsContent() {
             note: note.trim() || null,
             quantity: quantity === "" ? 0 : Number(quantity),
             comment: revisionNote.trim() || "Khách hàng cập nhật yêu cầu",
-          })
-        : workRequestsApi.create({
+          });
+        if (
+          customerStatus &&
+          validAtaStatuses.includes(customerStatus as RequestStatus) &&
+          customerStatus !== selectedRequest?.status
+        ) {
+          return workRequestsApi.updateStatus(selectedId, customerStatus as RequestStatus);
+        }
+        return updated;
+      }
+      return workRequestsApi.create({
             title: projectTitle.trim(),
             description: projectDescription.trim(),
             deadline: deadline || null,
             deadlineDatetime: deadline
               ? new Date(deadline).toISOString()
               : null,
-            requestCode: null,
+            requestCode: requestCode.trim() || null,
             department: formDepartment.trim() || null,
             deliveryFormat,
             note: note.trim() || null,
             quantity: quantity === "" ? 0 : Number(quantity),
-          }),
+          });
+    },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["work-requests"] });
       await queryClient.invalidateQueries({ queryKey: ["work-request"] });
@@ -271,11 +357,6 @@ function WorkRequestsContent() {
       await queryClient.invalidateQueries({
         queryKey: ["work-request", selectedId, "history"],
       });
-      setSuccessMessage(
-        selectedId !== null && !createMode
-          ? "Cập nhật Work Request thành công."
-          : "Gửi Work Request thành công.",
-      );
       toast.success(
         selectedId !== null && !createMode
           ? "Work Request updated successfully"
@@ -311,7 +392,6 @@ function WorkRequestsContent() {
       await queryClient.invalidateQueries({
         queryKey: ["work-request", selectedId, "history"],
       });
-      setSuccessMessage("Cập nhật xử lý Work Request thành công.");
       toast.success("Progress updated successfully");
     },
     onError: () => toast.error("You do not have permission"),
@@ -448,6 +528,8 @@ function WorkRequestsContent() {
     setStatus("ALL");
     setMonth("");
     setYear("");
+    setAssigneeId("");
+    setProjectNameFilter("");
     setPage(1);
   };
 
@@ -457,55 +539,86 @@ function WorkRequestsContent() {
         title={isCompany ? "Quản lý yêu cầu công việc" : "Yêu cầu công việc"}
         description="Danh sách, nhập liệu và lịch sử trên cùng một trang."
       />
-      <Card className="mb-5">
-        <div className="flex flex-col gap-4 p-4 md:flex-row md:items-center md:justify-between">
-          <div className="flex flex-wrap items-end gap-3">
-            <FormSelect label="年" aria-label="Năm thống kê" value={String(statsYear)} onChange={(event) => setStatsYear(Number(event.target.value))} className="w-[110px]">
-              {Array.from({ length: 6 }, (_, i) => statsYear - 3 + i).map((year) => (
+      <div className="mb-3 flex justify-end">
+        <Button
+          variant="secondary"
+          size="sm"
+          className="mr-2"
+          onClick={toggleTopPanels}
+        >
+          {topPanelsCollapsed ? "Mở rộng Gửi yêu cầu & thống kê" : "Thu gọn Gửi yêu cầu & thống kê"}
+        </Button>
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={() => document.getElementById("work-request-table")?.scrollIntoView({ behavior: "smooth", block: "start" })}
+        >
+          ↓ Bảng Work Request
+        </Button>
+      </div>
+      <div className="mb-5 grid items-stretch gap-4 md:grid-cols-[7fr_3fr]">
+        <div id="work-request-editor-slot" className="min-w-0" />
+        <Card className="overflow-hidden shadow-sm">
+        <div className="flex items-start justify-between gap-2 border-b border-line px-4 py-3">
+          <div className="flex items-center gap-2">
+            <h2 className="pt-1 text-sm font-bold text-ink">統計情報</h2>
+            <span aria-hidden="true" className="grid size-7 place-items-center text-muted">
+              {statisticsCollapsed ? <ChevronDown size={16} /> : <ChevronUp size={16} />}
+            </span>
+          </div>
+          <div className={`grid grid-cols-2 gap-2 ${statisticsCollapsed ? "hidden" : ""}`}>
+            <FormSelect label="年" aria-label="Năm thống kê" value={String(statsYear)} onChange={(event) => setStatsYear(Number(event.target.value))}>
+              {[2023, 2024, 2025, 2026, 2027, 2028].map((year) => (
                 <option key={year} value={year}>{year}</option>
               ))}
             </FormSelect>
-            <FormSelect label="月" aria-label="Tháng thống kê" value={statsMonth === "" ? "" : String(statsMonth)} onChange={(event) => setStatsMonth(event.target.value ? Number(event.target.value) : "")} className="w-[110px]">
-              <option value="">Cả năm</option>
+            <FormSelect label="月" aria-label="Tháng thống kê" value={statsMonth === "" ? "" : String(statsMonth)} onChange={(event) => setStatsMonth(event.target.value ? Number(event.target.value) : "")}>
+              <option value="">全期間</option>
               {Array.from({ length: 12 }, (_, i) => i + 1).map((month) => (
                 <option key={month} value={month}>{month}月</option>
               ))}
             </FormSelect>
           </div>
-          {statistics.isPending ? (
-            <p className="text-sm text-muted">Đang tải thống kê…</p>
-          ) : statistics.isError ? (
-            <p className="text-sm text-red-600">Không thể tải thống kê.</p>
-          ) : (
-            <div className="grid flex-1 grid-cols-2 gap-3 md:max-w-[760px] md:grid-cols-4">
-              {[
-                ["数量", statistics.data?.quantity ?? 0, "text-ink", ""],
-                ["実時間", statistics.data?.actualTime ?? 0, "text-blue-700", "h"],
-                ["時間", statistics.data?.standardTime ?? 0, "text-slate-700", "h"],
-                ["過不足", statistics.data?.difference ?? 0, (statistics.data?.difference ?? 0) > 0 ? "text-red-600" : (statistics.data?.difference ?? 0) < 0 ? "text-emerald-600" : "text-slate-700", "h"],
-              ].map(([label, value, color, unit]) => (
-                <div key={String(label)} className="rounded-xl border border-line bg-slate-50/70 px-4 py-3">
-                  <p className="text-[11px] font-bold text-muted">{label}</p>
-                  <p className={`mt-1 text-xl font-bold ${color}`}>
-                    {String(label) === "過不足" && Number(value) > 0 ? "+" : ""}{value}{unit}
-                  </p>
-                </div>
-              ))}
+        </div>
+        {!statisticsCollapsed && statistics.isPending ? (
+          <p className="p-5 text-sm text-muted">Đang tải thống kê…</p>
+        ) : !statisticsCollapsed && statistics.isError ? (
+          <p className="p-5 text-sm text-red-600">Không thể tải thống kê.</p>
+        ) : !statisticsCollapsed ? (
+          <div className="space-y-3 p-4">
+            <div className="grid grid-cols-2 gap-3">
+              <div className="rounded-xl bg-blue-50 p-3">
+                <p className="text-xs font-semibold text-blue-700">数量</p>
+                <p className="mt-1 text-3xl font-bold text-blue-950">{statistics.data?.quantity ?? 0}</p>
+              </div>
+              <div className={`rounded-xl p-3 ${(statistics.data?.difference ?? 0) < 0 ? "bg-red-50" : "bg-emerald-50"}`}>
+                <p className={`text-xs font-semibold ${(statistics.data?.difference ?? 0) < 0 ? "text-red-700" : "text-emerald-700"}`}>残り時間</p>
+                <p className={`mt-1 text-3xl font-bold ${(statistics.data?.difference ?? 0) < 0 ? "text-red-700" : "text-emerald-800"}`}>
+                  {statistics.data?.difference ?? 0} <span className="text-sm">時間</span>
+                </p>
+                {(statistics.data?.difference ?? 0) < 0 && <p className="mt-1 text-xs font-semibold text-red-700">予定時間を超過</p>}
+              </div>
             </div>
-          )}
-        </div>
-      </Card>
-      {successMessage && (
-        <div
-          role="status"
-          className="mb-5 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700"
-        >
-          {successMessage}
-        </div>
-      )}
-
+            <div className="flex items-center justify-between rounded-xl border border-line px-3 py-2">
+              <span className="text-xs font-semibold text-muted">時間</span>
+              <span className="text-lg font-bold text-slate-800">{statistics.data?.standardTime ?? 0} 時間</span>
+            </div>
+            {isCustomer && statsMonth !== "" && (
+              <div className="rounded-xl border border-line p-3">
+                <p className="mb-2 text-xs font-semibold text-muted">数量の設定</p>
+                <div className="flex items-center justify-center">
+                  <button type="button" className="h-9 w-9 rounded-l-lg border border-line bg-white text-lg font-bold" disabled={monthlyQuantityMutation.isPending || (statistics.data?.quantity ?? 0) <= 0} onClick={() => monthlyQuantityMutation.mutate(Math.max(0, (statistics.data?.quantity ?? 0) - 1))}>−</button>
+                  <span className="grid h-9 min-w-16 place-items-center border-y border-line bg-white text-base font-bold">{statistics.data?.quantity ?? 0}</span>
+                  <button type="button" className="h-9 w-9 rounded-r-lg border border-line bg-white text-lg font-bold" disabled={monthlyQuantityMutation.isPending} onClick={() => monthlyQuantityMutation.mutate((statistics.data?.quantity ?? 0) + 1)}>+</button>
+                </div>
+              </div>
+            )}
+          </div>
+        ) : null}
+        </Card>
+      </div>
       <Card className="mb-5">
-        <div className="grid gap-3 p-4 md:grid-cols-[minmax(180px,1fr)_220px_180px_180px_auto]">
+        <div className="grid gap-3 p-4 md:grid-cols-2 xl:grid-cols-[minmax(180px,1fr)_220px_180px_180px_180px_auto]">
           <label className="relative">
             <Search
               className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
@@ -521,6 +634,35 @@ function WorkRequestsContent() {
               }}
             />
           </label>
+          <label className="relative">
+            <Search
+              className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+              size={16}
+            />
+            <input
+              className="h-10 w-full rounded-lg border border-line pl-9 pr-3 text-sm"
+              placeholder="Tên dự án"
+              value={projectNameFilter}
+              onChange={(event) => {
+                setProjectNameFilter(event.target.value);
+                setPage(1);
+              }}
+            />
+          </label>
+          <FormSelect
+            label=""
+            aria-label="Người phụ trách"
+            value={assigneeId === "" ? "" : String(assigneeId)}
+            onChange={(event) => {
+              setAssigneeId(event.target.value ? Number(event.target.value) : "");
+              setPage(1);
+            }}
+          >
+            <option value="">Tất cả người phụ trách</option>
+            {staff.data?.map((item) => (
+              <option key={item.id} value={item.id}>{item.fullName}</option>
+            ))}
+          </FormSelect>
           <FormSelect
             label=""
             aria-label="Trạng thái"
@@ -579,6 +721,7 @@ function WorkRequestsContent() {
         </div>
       </Card>
 
+      <div id="work-request-table" className="scroll-mt-4">
       <Card className="mb-5">
         <div className="flex items-center justify-between border-b border-line px-5 py-3">
           <p className="flex items-center gap-2 text-xs font-medium text-muted">
@@ -728,27 +871,38 @@ function WorkRequestsContent() {
           </>
         )}
       </Card>
+      </div>
 
-      <div className="grid items-start gap-5 lg:grid-cols-2">
+      {typeof document !== "undefined" &&
+        document.getElementById("work-request-editor-slot") &&
+        createPortal(
         <Card>
-          <div className="border-b border-line px-5 py-4">
-            <p className="text-sm font-bold">
-              {isCompany
-                ? "Cập nhật xử lý"
-                : createMode
-                  ? "Gửi yêu cầu"
-                  : "Cập nhật yêu cầu"}
-            </p>
-            <p className="mt-1 text-xs text-muted">
-              {isCompany
-                ? "Các trường được phân quyền công ty xử lý."
-                : createMode
-                  ? "Nhập thông tin Work Request mới."
-                  : "Chỉnh sửa yêu cầu đang được chọn."}
-            </p>
+          <div className="flex items-start justify-between gap-2 border-b border-line px-4 py-2">
+            <div>
+              <p className="text-sm font-bold">
+                {isCompany
+                  ? "Cập nhật xử lý"
+                  : createMode
+                    ? "Gửi yêu cầu"
+                    : "Cập nhật yêu cầu"}
+              </p>
+              {!editorCollapsed && (
+                <p className="mt-1 text-xs text-muted">
+                  {isCompany
+                    ? "Các trường được phân quyền công ty xử lý."
+                    : createMode
+                      ? "Nhập thông tin Work Request mới."
+                      : "Chỉnh sửa yêu cầu đang được chọn."}
+                </p>
+              )}
+            </div>
+            <span aria-hidden="true" className="grid size-8 place-items-center text-muted">
+              {editorCollapsed ? <ChevronDown size={16} /> : <ChevronUp size={16} />}
+            </span>
           </div>
+          {!editorCollapsed && (
           <div
-            className="p-5"
+            className="p-3"
             onClick={(event) => {
               if (event.target === event.currentTarget) beginCreateFromLatest();
             }}
@@ -773,7 +927,10 @@ function WorkRequestsContent() {
                             )
                           }
                         >
-                          {statuses.map((item) => (
+                          {validDtpStatuses(selectedRequest.status).length === 0 && (
+                            <option value={selectedRequest.status}>Chờ bên ATA cập nhật</option>
+                          )}
+                          {validDtpStatuses(selectedRequest.status).map((item) => (
                             <option key={item} value={item}>
                               {statusLabels[item]}
                             </option>
@@ -872,12 +1029,12 @@ function WorkRequestsContent() {
                     Không thể lưu yêu cầu.
                   </p>
                 )}
-                <div className="grid gap-4 sm:grid-cols-2">
+                <div className="grid grid-cols-2 gap-2 lg:grid-cols-3">
                   <FormInput
                     label="Mã yêu cầu"
-                    required={false}
-                    disabled
-                    placeholder={createMode ? "Tự động sinh khi gửi" : undefined}
+                    required={createMode}
+                    disabled={!createMode}
+                    placeholder={createMode ? "Nhập mã yêu cầu" : undefined}
                     value={requestCode}
                     onChange={(event) => setRequestCode(event.target.value)}
                   />
@@ -891,14 +1048,6 @@ function WorkRequestsContent() {
                     required
                     value={projectTitle}
                     onChange={(event) => setProjectTitle(event.target.value)}
-                  />
-                  <FormInput
-                    label="数量"
-                    type="number"
-                    min="0"
-                    step="1"
-                    value={quantity}
-                    onChange={(event) => setQuantity(event.target.value)}
                   />
                   <FormSelect
                     label="Định dạng bàn giao"
@@ -932,8 +1081,8 @@ function WorkRequestsContent() {
                     value={deadline}
                     onChange={(event) => setDeadline(event.target.value)}
                   />
+                  <div className="grid grid-cols-1 gap-2 lg:col-span-3 lg:grid-cols-2">
                   <FormTextarea
-                    className="sm:col-span-2"
                     label="Nội dung công việc"
                     required
                     value={projectDescription}
@@ -942,23 +1091,41 @@ function WorkRequestsContent() {
                     }
                   />
                   <FormTextarea
-                    className="sm:col-span-2"
                     label="Ghi chú"
                     value={note}
                     onChange={(event) => setNote(event.target.value)}
                   />
+                  </div>
                 </div>
                
-                <div className="mt-4 flex justify-end gap-2 border-t border-line pt-4">
+                <div className="mt-4 flex flex-wrap items-end justify-end gap-2 border-t border-line pt-4">
                   {selectedId !== null && createMode && (
                     <Button variant="secondary" onClick={clearForm}>
                       Hủy
                     </Button>
                   )}
+                  {!createMode && validAtaStatuses.length > 0 && (
+                    <div className="mr-auto min-w-64">
+                      <FormSelect
+                        label="Trạng thái workflow ATA"
+                        value={customerStatus}
+                        onChange={(event) =>
+                          setCustomerStatus(event.target.value as RequestStatus)
+                        }
+                      >
+                        {validAtaStatuses.map((item) => (
+                          <option key={item} value={item}>
+                            {statusLabels[item]}
+                          </option>
+                        ))}
+                      </FormSelect>
+                    </div>
+                  )}
                   <Button
                     disabled={
                       (createMode &&
-                        (!projectTitle.trim() ||
+                        (!requestCode.trim() ||
+                          !projectTitle.trim() ||
                           !projectDescription.trim())) ||
                       (!createMode &&
                         (!projectTitle.trim() || !projectDescription.trim())) ||
@@ -978,14 +1145,40 @@ function WorkRequestsContent() {
               </>
             )}
           </div>
-        </Card>
+          )}
+        </Card>,
+        document.getElementById("work-request-editor-slot")!,
+        )}
 
+      <div className={`grid items-start gap-5 ${historyCollapsed ? "lg:grid-cols-[minmax(0,56px)] lg:justify-end" : "lg:grid-cols-1"}`}>
+        {historyCollapsed ? (
+          <Card className="flex min-h-32 items-center justify-center p-2">
+            <button
+              type="button"
+              aria-label="Mở rộng lịch sử cập nhật"
+              className="grid size-10 place-items-center rounded-lg hover:bg-slate-100"
+              onClick={toggleHistory}
+            >
+              <ChevronRight size={18} />
+            </button>
+          </Card>
+        ) : (
         <Card>
-          <div className="border-b border-line px-5 py-4">
-            <p className="text-sm font-bold">Lịch sử cập nhật</p>
-            <p className="mt-1 text-xs text-muted">
-              Toàn bộ hoạt động của Customer và Company theo thời gian
-            </p>
+          <div className="flex items-start justify-between border-b border-line px-5 py-4">
+            <div>
+              <p className="text-sm font-bold">Lịch sử cập nhật</p>
+              <p className="mt-1 text-xs text-muted">
+                Toàn bộ hoạt động của Customer và Company theo thời gian
+              </p>
+            </div>
+            <button
+              type="button"
+              aria-label="Thu gọn lịch sử cập nhật"
+              className="grid size-8 shrink-0 place-items-center rounded-md text-muted hover:bg-slate-100"
+              onClick={toggleHistory}
+            >
+              <ChevronLeft size={18} />
+            </button>
           </div>
           <div className="max-h-[520px] overflow-y-auto p-5">
             {selectedId === null ? (
@@ -1077,6 +1270,7 @@ function WorkRequestsContent() {
             )}
           </div>
         </Card>
+        )}
       </div>
     </>
   );

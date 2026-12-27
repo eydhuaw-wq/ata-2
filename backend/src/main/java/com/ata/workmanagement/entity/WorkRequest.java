@@ -127,7 +127,7 @@ public class WorkRequest extends AuditableEntity {
 	@Enumerated(EnumType.STRING)
 	@Column(nullable = false, length = 30)
 	@Builder.Default
-	private WorkRequestStatus status = WorkRequestStatus.SUBMITTED;
+	private WorkRequestStatus status = WorkRequestStatus.ATA_INPUT;
 
 	private LocalDate deadline;
 

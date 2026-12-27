@@ -51,7 +51,7 @@ class DashboardServiceTest {
 		when(userRepository.findByEmailIgnoreCase("admin@example.com")).thenReturn(Optional.of(admin));
 		when(workRequestRepository.countByStatus(any())).thenAnswer(invocation -> {
 			WorkRequestStatus status = invocation.getArgument(0);
-			return Map.of(WorkRequestStatus.SUBMITTED, 2L, WorkRequestStatus.COMPLETED, 1L)
+			return Map.of(WorkRequestStatus.ATA_INPUT, 2L, WorkRequestStatus.ATA_COMPLETED, 1L)
 					.getOrDefault(status, 0L);
 		});
 		when(capacityRepository.findByCapacityMonth(any(LocalDate.class))).thenReturn(Optional.of(MonthlyCapacity.builder()
@@ -63,7 +63,7 @@ class DashboardServiceTest {
 
 		assertEquals(3L, result.totalWorkRequests());
 		assertEquals(2L, result.activeWorkRequests());
-		assertEquals(2L, result.requestsByStatus().get(WorkRequestStatus.SUBMITTED));
+		assertEquals(2L, result.requestsByStatus().get(WorkRequestStatus.ATA_INPUT));
 		assertEquals(new BigDecimal("800.00"), result.monthlyCapacityHours());
 		assertEquals(new BigDecimal("100.00"), result.loggedHoursThisMonth());
 		assertEquals(new BigDecimal("700.00"), result.remainingCapacityHours());

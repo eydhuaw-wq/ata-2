@@ -13,7 +13,7 @@ import type {
 } from "@/types/api";
 
 export const workRequestsApi = {
-  list: (params?: { status?: RequestStatus; search?: string; month?: number; year?: number }) =>
+  list: (params?: { status?: RequestStatus; search?: string; month?: number; year?: number; assigneeId?: number; projectName?: string }) =>
     getData<WorkRequest[]>("/work-requests", params),
   get: (id: number) => getData<WorkRequest>(`/work-requests/${id}`),
   create: async (body: { title: string; description: string; deadline: string | null; deadlineDatetime?: string | null; requestCode?: string | null; department: string | null; deliveryFormat: FileFormat | null; note: string | null; quantity?: number | null }) =>
@@ -43,6 +43,8 @@ export const workRequestsApi = {
   history: (id: number) => getData<WorkRequestHistory[]>(`/work-requests/${id}/history`),
   statistics: (year: number, month?: number) =>
     getData<WorkRequestStatistics>(`/work-requests/statistics?year=${year}${month ? `&month=${month}` : ""}`),
+  updateMonthlyQuantity: async (year: number, month: number, quantity: number) =>
+    (await api.patch<ApiResponse<number>>("/work-requests/statistics/quantity", { year, month, quantity })).data.data,
   assignStaff: (requestId: number, staffId: number) => api.post(`/work-requests/${requestId}/staff/${staffId}`),
   removeStaff: (requestId: number, staffId: number) => api.delete(`/work-requests/${requestId}/staff/${staffId}`),
 };

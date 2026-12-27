@@ -31,6 +31,9 @@ import com.ata.workmanagement.repository.WorkRequestRevisionRepository;
 import com.ata.workmanagement.repository.WorkRequestStaffRepository;
 import com.ata.workmanagement.repository.WorkStatusHistoryRepository;
 import com.ata.workmanagement.repository.WorkRequestHistoryRepository;
+import com.ata.workmanagement.repository.CustomerMonthlyQuantityRepository;
+import com.ata.workmanagement.entity.CustomerMonthlyQuantity;
+import com.ata.workmanagement.dto.UpdateCustomerMonthlyQuantityRequest;
 import com.ata.workmanagement.dto.WorkRequestHistoryResponse;
 import com.ata.workmanagement.dto.WorkRequestStatisticsResponse;
 import com.ata.workmanagement.dto.MonthlyWorkRequestStatisticsResponse;
@@ -58,6 +61,7 @@ public class WorkRequestService {
 	private final WorkStatusHistoryRepository statusHistoryRepository;
 	private final WorkRequestEventRepository eventRepository;
 	private final WorkRequestHistoryRepository historyRepository;
+	private final CustomerMonthlyQuantityRepository customerMonthlyQuantityRepository;
 	private final NotificationService notificationService;
 	private final WorkRequestMapper mapper;
 
@@ -72,6 +76,7 @@ public class WorkRequestService {
 		this.statusHistoryRepository = statusHistoryRepository;
 		this.eventRepository = eventRepository;
 		this.historyRepository = null;
+		this.customerMonthlyQuantityRepository = null;
 		this.notificationService = notificationService;
 		this.mapper = mapper;
 	}
@@ -81,7 +86,7 @@ public class WorkRequestService {
 			WorkRequestRevisionRepository revisionRepository, WorkRequestStaffRepository staffRepository,
 			WorkStatusHistoryRepository statusHistoryRepository, WorkRequestEventRepository eventRepository,
 			WorkRequestHistoryRepository historyRepository, NotificationService notificationService,
-			WorkRequestMapper mapper) {
+			WorkRequestMapper mapper, CustomerMonthlyQuantityRepository customerMonthlyQuantityRepository) {
 		this.userRepository = userRepository;
 		this.workRequestRepository = workRequestRepository;
 		this.revisionRepository = revisionRepository;
@@ -89,6 +94,7 @@ public class WorkRequestService {
 		this.statusHistoryRepository = statusHistoryRepository;
 		this.eventRepository = eventRepository;
 		this.historyRepository = historyRepository;
+		this.customerMonthlyQuantityRepository = customerMonthlyQuantityRepository;
 		this.notificationService = notificationService;
 		this.mapper = mapper;
 	}
@@ -103,8 +109,10 @@ public class WorkRequestService {
 					HttpStatus.FORBIDDEN);
 		}
 		String requestCode = request.requestCode() == null ? null : request.requestCode().trim();
-		if (requestCode != null && !requestCode.isEmpty()
-				&& workRequestRepository.findByRequestCode(requestCode).isPresent()) {
+		if (requestCode == null || requestCode.isEmpty()) {
+			throw new BusinessException("Mã yêu cầu không được để trống");
+		}
+		if (workRequestRepository.findByRequestCode(requestCode).isPresent()) {
 			throw new BusinessException("Mã yêu cầu đã tồn tại", HttpStatus.CONFLICT);
 		}
 		WorkRequest workRequest = WorkRequest.builder()
@@ -135,26 +143,20 @@ public class WorkRequestService {
 						? (request.note() == null ? null : request.note().trim())
 						: request.remarks().trim())
 				.desiredDeliveryDate(request.desiredDeliveryDate() == null ? request.deadline() : request.desiredDeliveryDate())
-				.progressStatus(WorkRequestStatus.SUBMITTED.name())
+				.progressStatus(WorkRequestStatus.ATA_INPUT.name())
 				.jpHours(request.jpHours())
 				.opHours(request.opHours())
 				.estimatedHours(request.estimatedHours())
 				.quantity(request.quantity() == null ? 0 : Math.max(request.quantity(), 0))
-				.status(WorkRequestStatus.SUBMITTED)
+				.status(WorkRequestStatus.ATA_INPUT)
 				.revisionCount(0)
 				.createdBy(actor)
 				.updatedBy(actor)
 				.build();
 		workRequest = workRequestRepository.save(workRequest);
-		if (workRequest.getRequestCode() == null) {
-			String generatedCode = "WR-" + String.format("%05d", workRequest.getId());
-			workRequest.setRequestCode(generatedCode);
-			workRequest.setProjectManagementNumber(generatedCode);
-			workRequestRepository.save(workRequest);
-		}
 		saveHistory(workRequest, actor, "CUSTOMER", "CREATE", null);
 		statusHistoryRepository.save(WorkStatusHistory.builder()
-				.workRequest(workRequest).changedBy(actor).newStatus(WorkRequestStatus.SUBMITTED).build());
+				.workRequest(workRequest).changedBy(actor).newStatus(WorkRequestStatus.ATA_INPUT).build());
 		Map<String, Object> createdPayload = new LinkedHashMap<>();
 		createdPayload.put("representativeName",
 				workRequest.getDepartment() == null || workRequest.getDepartment().isBlank()
@@ -180,7 +182,7 @@ public class WorkRequestService {
 
 	@Transactional(readOnly = true)
 	public List<WorkRequestResponse> list(String email, WorkRequestStatus status, String title,
-			Integer month, Integer year) {
+			Integer month, Integer year, Long assigneeId, String projectName) {
 		User actor = findUser(email);
 		Long organizationId = null;
 		Long staffId = null;
@@ -198,7 +200,8 @@ public class WorkRequestService {
 				? LocalDate.of(year, month, 1) : null;
 		LocalDate endDate = startDate == null ? null : startDate.plusMonths(1);
 		List<WorkRequest> requests = workRequestRepository.searchFiltered(
-				organizationId, staffId, status, normalizedTitle, startDate, endDate);
+				organizationId, staffId, status, normalizedTitle, startDate, endDate, assigneeId,
+				projectName == null || projectName.isBlank() ? null : projectName.trim());
 		return requests.stream().map(request -> toResponseForActor(actor, request)).toList();
 	}
 
@@ -218,7 +221,7 @@ public class WorkRequestService {
 			else if (hasRole(actor, "STAFF")) staffId = actor.getId();
 		}
 		List<WorkRequest> requests = workRequestRepository.searchFiltered(
-				organizationId, staffId, null, null, null, null);
+				organizationId, staffId, null, null, null, null, null, null);
 		java.util.function.Function<WorkRequest, LocalDate> quantityDate = request ->
 				request.getInputDate() != null ? request.getInputDate() :
 				request.getEnteredAt() != null ? request.getEnteredAt() :
@@ -229,18 +232,25 @@ public class WorkRequestService {
 		java.util.List<MonthlyWorkRequestStatisticsResponse> months = new java.util.ArrayList<>();
 		for (int m = 1; m <= 12; m++) {
 			final int selectedMonth = m;
-			int quantity = requests.stream()
-					.filter(request -> quantityDate.apply(request) != null
-							&& quantityDate.apply(request).getYear() == year
-							&& quantityDate.apply(request).getMonthValue() == selectedMonth)
-					.mapToInt(request -> request.getQuantity() == null ? 0 : request.getQuantity())
-					.sum();
+			int quantity;
+			if (organizationId != null && customerMonthlyQuantityRepository != null) {
+				quantity = customerMonthlyQuantityRepository
+						.findByOrganizationAndYearAndMonth(actor.getOrganization(), year, selectedMonth)
+						.map(CustomerMonthlyQuantity::getQuantity).orElse(0);
+			} else {
+				quantity = requests.stream()
+						.filter(request -> quantityDate.apply(request) != null
+								&& quantityDate.apply(request).getYear() == year
+								&& quantityDate.apply(request).getMonthValue() == selectedMonth)
+						.mapToInt(request -> request.getQuantity() == null ? 0 : request.getQuantity())
+						.sum();
+			}
 			java.math.BigDecimal actual = requests.stream()
 					.filter(request -> actualDate.apply(request) != null
 							&& actualDate.apply(request).getYear() == year
 							&& actualDate.apply(request).getMonthValue() == selectedMonth
-							&& (request.getStatus() == WorkRequestStatus.DELIVERED
-								|| request.getStatus() == WorkRequestStatus.COMPLETED))
+							&& (request.getStatus() == WorkRequestStatus.DTP_DELIVERED
+								|| request.getStatus() == WorkRequestStatus.ATA_COMPLETED))
 					.map(request -> request.getActualWorkHours() == null ? java.math.BigDecimal.ZERO : request.getActualWorkHours())
 					.reduce(java.math.BigDecimal.ZERO, java.math.BigDecimal::add);
 			java.math.BigDecimal standard = java.math.BigDecimal.valueOf(quantity * 160L);
@@ -260,9 +270,32 @@ public class WorkRequestService {
 				totalStandard.subtract(totalActual), months);
 	}
 
+	@Transactional
+	public Integer updateMonthlyQuantity(String email, UpdateCustomerMonthlyQuantityRequest request) {
+		User actor = findUser(email);
+		requireRole(actor, "CUSTOMER");
+		Organization organization = actor.getOrganization();
+		if (organization == null || organization.getOrganizationType() != OrganizationType.CUSTOMER) {
+			throw new BusinessException("A customer organization is required", HttpStatus.FORBIDDEN);
+		}
+		if (customerMonthlyQuantityRepository == null) {
+			throw new BusinessException("Monthly quantity storage is unavailable", HttpStatus.INTERNAL_SERVER_ERROR);
+		}
+		CustomerMonthlyQuantity quantity = customerMonthlyQuantityRepository
+				.findByOrganizationAndYearAndMonth(organization, request.year(), request.month())
+				.orElseGet(() -> CustomerMonthlyQuantity.builder()
+						.organization(organization)
+						.year(request.year())
+						.month(request.month())
+						.quantity(0)
+						.build());
+		quantity.setQuantity(request.quantity());
+		return customerMonthlyQuantityRepository.save(quantity).getQuantity();
+	}
+
 	@Transactional(readOnly = true)
 	public Page<WorkRequestResponse> listPaged(String email, WorkRequestStatus status, String keyword,
-			Integer month, Integer year, Pageable pageable) {
+			Integer month, Integer year, Long assigneeId, String projectName, Pageable pageable) {
 		User actor = findUser(email);
 		Long organizationId = null;
 		Long staffId = null;
@@ -279,7 +312,9 @@ public class WorkRequestService {
 		LocalDate startDate = month != null && year != null ? LocalDate.of(year, month, 1) : null;
 		LocalDate endDate = startDate == null ? null : startDate.plusMonths(1);
 		return workRequestRepository.searchPaged(organizationId, staffId, status, normalizedKeyword,
-				startDate, endDate, pageable).map(request -> toResponseForActor(actor, request));
+				startDate, endDate, assigneeId,
+				projectName == null || projectName.isBlank() ? null : projectName.trim(), pageable)
+				.map(request -> toResponseForActor(actor, request));
 	}
 
 	@Transactional(readOnly = true)
@@ -365,8 +400,9 @@ public class WorkRequestService {
 		User actor = findUser(email);
 		requireRole(actor, "CUSTOMER");
 		WorkRequest workRequest = findAccessibleRequest(actor, requestId);
-		if (workRequest.getStatus() != WorkRequestStatus.SUBMITTED
-				&& workRequest.getStatus() != WorkRequestStatus.REVISION_REQUESTED) {
+		if (workRequest.getStatus() != WorkRequestStatus.ATA_INPUT
+				&& workRequest.getStatus() != WorkRequestStatus.ATA_CORRECTING
+				&& workRequest.getStatus() != WorkRequestStatus.DTP_DELIVERED) {
 			throw new BusinessException("This work request can no longer be edited");
 		}
 		if (request.requestCode() != null && !request.requestCode().trim().isBlank()
@@ -445,14 +481,19 @@ public class WorkRequestService {
 	@Transactional
 	public WorkRequestResponse updateStatus(String email, Long requestId, UpdateWorkRequestStatusRequest request) {
 		User actor = findUser(email);
-		requireProductionRole(actor);
-		WorkRequest workRequest = findById(requestId);
-		requireStaffOrAdminCanUpdate(actor, workRequest);
+		WorkRequest workRequest;
+		if (hasRole(actor, "CUSTOMER")) {
+			workRequest = findAccessibleRequest(actor, requestId);
+		} else {
+			requireProductionRole(actor);
+			workRequest = findById(requestId);
+			requireStaffOrAdminCanUpdate(actor, workRequest);
+		}
 		WorkRequestStatus previousStatus = workRequest.getStatus();
 		if (previousStatus == request.status()) {
 			return mapper.toResponse(workRequest);
 		}
-		if (!isAllowedTransition(previousStatus, request.status())) {
+		if (!isAllowedTransition(actor, workRequest, previousStatus, request.status())) {
 			throw new BusinessException("The requested status transition is not allowed");
 		}
 		workRequest.setStatus(request.status());
@@ -461,16 +502,12 @@ public class WorkRequestService {
 		workRequest.setProgressStatus(request.status().name());
 		workRequest.setCompanyInputDate(LocalDate.now());
 		workRequestRepository.save(workRequest);
-		saveHistory(workRequest, actor, "COMPANY", "STATUS_UPDATE",
+		saveHistory(workRequest, actor, hasRole(actor, "CUSTOMER") ? "CUSTOMER" : "COMPANY", "STATUS_UPDATE",
 				Map.of("status", Map.of("old", previousStatus.name(), "new", request.status().name())));
 		statusHistoryRepository.save(WorkStatusHistory.builder()
 				.workRequest(workRequest).changedBy(actor).oldStatus(previousStatus).newStatus(request.status())
 				.comment(request.comment()).build());
-		EventType event = switch (request.status()) {
-			case ACCEPTED -> EventType.ACCEPTED;
-			case REVISION_REQUESTED -> EventType.REVISION_REQUESTED;
-			default -> EventType.PROCESSING_UPDATED;
-		};
+		EventType event = EventType.PROCESSING_UPDATED;
 		Map<String, Object> statusPayload = new LinkedHashMap<>();
 		statusPayload.put("oldStatus", previousStatus.name());
 		statusPayload.put("newStatus", request.status().name());
@@ -493,7 +530,7 @@ public class WorkRequestService {
 
 		WorkRequestStatus previousStatus = workRequest.getStatus();
 		boolean statusChanged = previousStatus != request.status();
-		if (statusChanged && !isAllowedTransition(previousStatus, request.status())) {
+		if (statusChanged && !isAllowedTransition(actor, workRequest, previousStatus, request.status())) {
 			throw new BusinessException("The requested status transition is not allowed");
 		}
 
@@ -723,17 +760,70 @@ public class WorkRequestService {
 		return user.getRoles().stream().anyMatch(role -> roleName.equals(role.getName()));
 	}
 
-	private boolean isAllowedTransition(WorkRequestStatus current, WorkRequestStatus next) {
+	private boolean isAllowedTransition(User actor, WorkRequest workRequest, WorkRequestStatus current,
+			WorkRequestStatus next) {
+		if (hasRole(actor, "CUSTOMER")) {
+			if (!isAtaStatus(next)) {
+				return false;
+			}
+			long deliveredCount = statusHistoryRepository
+					.findAllByWorkRequestIdOrderByCreatedAtDesc(workRequest.getId()).stream()
+					.filter(history -> history.getNewStatus() == WorkRequestStatus.DTP_DELIVERED).count();
+			if (current == WorkRequestStatus.ATA_INPUT) {
+				return false;
+			}
+			if (current == WorkRequestStatus.DTP_DELIVERED) {
+				if (next == WorkRequestStatus.ATA_COMPLETED && deliveredCount >= 1) {
+					return true;
+				}
+				return next == WorkRequestStatus.ATA_CORRECTING && deliveredCount <= 4;
+			}
+			if (current == WorkRequestStatus.ATA_CORRECTING) {
+				return switch ((int) deliveredCount) {
+					case 1 -> next == WorkRequestStatus.ATA_INTERNAL_1;
+					case 2 -> next == WorkRequestStatus.ATA_INTERNAL_2;
+					case 3 -> next == WorkRequestStatus.ATA_INTERNAL_3;
+					case 4 -> next == WorkRequestStatus.ATA_INTERNAL_4;
+					default -> false;
+				};
+			}
+			return false;
+		}
+
+		if (!hasRole(actor, "COMPANY") && !hasRole(actor, "ADMIN") && !hasRole(actor, "STAFF")) {
+			return false;
+		}
+		if (!isDtpStatus(next)) {
+			return false;
+		}
+		if (current == WorkRequestStatus.ATA_INPUT
+				|| current == WorkRequestStatus.ATA_INTERNAL_1
+				|| current == WorkRequestStatus.ATA_INTERNAL_2
+				|| current == WorkRequestStatus.ATA_INTERNAL_3
+				|| current == WorkRequestStatus.ATA_INTERNAL_4) {
+			return next == WorkRequestStatus.DTP_RECEIVED_PENDING;
+		}
 		return switch (current) {
-			case SUBMITTED -> next == WorkRequestStatus.ACCEPTED || next == WorkRequestStatus.CANCELLED;
-			case ACCEPTED -> next == WorkRequestStatus.IN_PROGRESS || next == WorkRequestStatus.CANCELLED;
-			case IN_PROGRESS -> next == WorkRequestStatus.REVIEWING || next == WorkRequestStatus.DELIVERED
-					|| next == WorkRequestStatus.CANCELLED;
-			case REVIEWING -> next == WorkRequestStatus.DELIVERED || next == WorkRequestStatus.REVISION_REQUESTED;
-			case DELIVERED -> next == WorkRequestStatus.COMPLETED || next == WorkRequestStatus.REVISION_REQUESTED;
-			case REVISION_REQUESTED -> next == WorkRequestStatus.IN_PROGRESS;
-			case COMPLETED, CANCELLED -> false;
+			case DTP_RECEIVED_PENDING -> next == WorkRequestStatus.DTP_IN_PROGRESS;
+			case DTP_IN_PROGRESS -> next == WorkRequestStatus.DTP_DELIVERED;
+			default -> false;
 		};
+	}
+
+	private boolean isAtaStatus(WorkRequestStatus status) {
+		return status == WorkRequestStatus.ATA_INPUT
+				|| status == WorkRequestStatus.ATA_CORRECTING
+				|| status == WorkRequestStatus.ATA_INTERNAL_1
+				|| status == WorkRequestStatus.ATA_INTERNAL_2
+				|| status == WorkRequestStatus.ATA_INTERNAL_3
+				|| status == WorkRequestStatus.ATA_INTERNAL_4
+				|| status == WorkRequestStatus.ATA_COMPLETED;
+	}
+
+	private boolean isDtpStatus(WorkRequestStatus status) {
+		return status == WorkRequestStatus.DTP_RECEIVED_PENDING
+				|| status == WorkRequestStatus.DTP_IN_PROGRESS
+				|| status == WorkRequestStatus.DTP_DELIVERED;
 	}
 
 	private void recordEvent(WorkRequest workRequest, User actor, EventType eventType, Map<String, ?> payload) {

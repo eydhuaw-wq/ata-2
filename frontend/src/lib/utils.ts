@@ -6,7 +6,13 @@ export function cn(...inputs: ClassValue[]) {
 }
 
 export function formatHours(value: number | null | undefined) {
-  return value == null ? "—" : `${new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 }).format(value)} h`;
+  if (value == null) return "—";
+  const totalMinutes = Math.round((Object.is(value, -0) ? 0 : value) * 60);
+  const sign = totalMinutes < 0 ? "-" : "";
+  const minutes = Math.abs(totalMinutes);
+  const hours = Math.floor(minutes / 60);
+  const remainder = minutes % 60;
+  return `${sign}${String(hours).padStart(2, "0")}:${String(remainder).padStart(2, "0")}`;
 }
 
 export function formatDate(value: string | null | undefined, options?: Intl.DateTimeFormatOptions) {

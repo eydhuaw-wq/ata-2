@@ -66,7 +66,7 @@ class WorkRequestServiceTest {
 		customer = User.builder().id(3L).email("customer@example.com").organization(organization)
 				.roles(Set.of(customerRole)).build();
 		workRequest = WorkRequest.builder().id(4L).organization(organization).requestedBy(customer)
-				.title("Old title").description("Old description").status(WorkRequestStatus.SUBMITTED)
+				.title("Old title").description("Old description").status(WorkRequestStatus.ATA_INPUT)
 				.revisionCount(0).confirmedHours(BigDecimal.ZERO).build();
 	}
 

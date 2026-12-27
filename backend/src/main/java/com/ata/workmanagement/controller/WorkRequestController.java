@@ -13,6 +13,7 @@ import com.ata.workmanagement.dto.WorkRequestResponse;
 import com.ata.workmanagement.dto.WorkStatusHistoryResponse;
 import com.ata.workmanagement.dto.WorkRequestStatisticsResponse;
 import com.ata.workmanagement.dto.WorkRequestHistoryResponse;
+import com.ata.workmanagement.dto.UpdateCustomerMonthlyQuantityRequest;
 import com.ata.workmanagement.service.WorkRequestService;
 import jakarta.validation.Valid;
 import java.util.List;
@@ -46,6 +47,14 @@ public class WorkRequestController {
 				workRequestService.statistics(email, year, month));
 	}
 
+	@PatchMapping("/statistics/quantity")
+	@PreAuthorize("hasRole('CUSTOMER')")
+	public ApiResponse<Integer> updateMonthlyQuantity(@AuthenticationPrincipal String email,
+			@Valid @RequestBody UpdateCustomerMonthlyQuantityRequest request) {
+		return ApiResponse.success("Monthly quantity updated successfully",
+				workRequestService.updateMonthlyQuantity(email, request));
+	}
+
 	@PostMapping
 	public ApiResponse<WorkRequestResponse> create(@AuthenticationPrincipal String email,
 			@Valid @RequestBody CreateWorkRequestRequest request) {
@@ -57,9 +66,11 @@ public class WorkRequestController {
 			@RequestParam(required = false) WorkRequestStatus status,
 			@RequestParam(required = false) String search,
 			@RequestParam(required = false) Integer month,
-			@RequestParam(required = false) Integer year) {
+			@RequestParam(required = false) Integer year,
+			@RequestParam(required = false) Long assigneeId,
+			@RequestParam(required = false) String projectName) {
 		return ApiResponse.success("Work requests retrieved successfully",
-				workRequestService.list(email, status, search, month, year));
+				workRequestService.list(email, status, search, month, year, assigneeId, projectName));
 	}
 
 	@GetMapping("/paged")
@@ -68,9 +79,11 @@ public class WorkRequestController {
 			@RequestParam(required = false) String search,
 			@RequestParam(required = false) Integer month,
 			@RequestParam(required = false) Integer year,
+			@RequestParam(required = false) Long assigneeId,
+			@RequestParam(required = false) String projectName,
 			Pageable pageable) {
 		return ApiResponse.success("Work requests retrieved successfully",
-				workRequestService.listPaged(email, status, search, month, year, pageable));
+				workRequestService.listPaged(email, status, search, month, year, assigneeId, projectName, pageable));
 	}
 
 	@GetMapping("/{requestId}")
@@ -121,7 +134,7 @@ public class WorkRequestController {
 	}
 
 	@PatchMapping("/{requestId}/status")
-	@PreAuthorize("hasRole('COMPANY') or hasRole('ADMIN') or hasRole('STAFF')")
+	@PreAuthorize("hasRole('COMPANY') or hasRole('ADMIN') or hasRole('STAFF') or hasRole('CUSTOMER')")
 	public ApiResponse<WorkRequestResponse> updateStatus(@AuthenticationPrincipal String email,
 			@PathVariable Long requestId, @Valid @RequestBody UpdateWorkRequestStatusRequest request) {
 		return ApiResponse.success("Work request status updated successfully",
