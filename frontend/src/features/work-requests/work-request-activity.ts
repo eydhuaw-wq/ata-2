@@ -22,21 +22,14 @@ export function sumWorkRequestActivityHours(activities: WorkRequestActivity[]) {
   );
   let estimated = 0;
   let actual = 0;
-  let hasInitialDtpEstimate = false;
 
   for (const activity of chronological) {
-    const isInitialDtpEstimate = activity.status === "DTP_RECEIVED_PENDING"
-      && activity.role !== "CUSTOMER"
-      && !hasInitialDtpEstimate;
-    const isCustomerRevision = activity.role === "CUSTOMER"
-      && (activity.actionType === "UPDATE" || activity.actionType === "CREATE")
-      && hasInitialDtpEstimate;
+    const isDtpCycleEstimate =
+      activity.status === "DTP_RECEIVED_PENDING" &&
+      activity.role !== "CUSTOMER";
 
-    if ((isInitialDtpEstimate || isCustomerRevision)
-        && activity.estimated != null
-        && Number.isFinite(activity.estimated)) {
+    if (isDtpCycleEstimate && activity.estimated != null && Number.isFinite(activity.estimated)) {
       estimated += activity.estimated;
-      if (isInitialDtpEstimate) hasInitialDtpEstimate = true;
     }
     if (activity.actual != null && Number.isFinite(activity.actual)) {
       actual += activity.actual;
