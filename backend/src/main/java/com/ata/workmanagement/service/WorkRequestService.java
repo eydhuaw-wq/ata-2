@@ -221,29 +221,13 @@ public class WorkRequestService {
 	public WorkRequestStatisticsResponse statistics(String email, Integer year, Integer month) {
 		User actor = findUser(email);
 		Long organizationId = null;
-		Long staffId = null;
-		if (!hasRole(actor, "ADMIN")) {
-			if (hasRole(actor, "CUSTOMER")) organizationId = customerOrganizationId(actor);
-			else if (hasRole(actor, "STAFF")) staffId = actor.getId();
+		if (hasRole(actor, "CUSTOMER")) {
+			organizationId = customerOrganizationId(actor);
+		} else if (!hasRole(actor, "ADMIN") && !hasRole(actor, "STAFF")) {
+			throw new BusinessException("User is not authorized to view statistics", HttpStatus.FORBIDDEN);
 		}
 		List<WorkRequest> requests = workRequestRepository.searchFiltered(
-				organizationId, staffId, null, null, null, null, null, null);
-		if (hasRole(actor, "ADMIN")) {
-			Organization customerOrganization = requests.stream()
-					.map(WorkRequest::getOrganization)
-					.filter(Objects::nonNull)
-					.filter(organization -> organization.getOrganizationType() == OrganizationType.CUSTOMER)
-					.findFirst()
-					.orElse(null);
-			if (customerOrganization != null) {
-				organizationId = customerOrganization.getId();
-				final Long customerOrganizationId = organizationId;
-				requests = requests.stream()
-						.filter(request -> request.getOrganization() != null
-								&& Objects.equals(request.getOrganization().getId(), customerOrganizationId))
-						.toList();
-			}
-		}
+				organizationId, null, null, null, null, null, null, null);
 		java.util.function.Function<WorkRequest, LocalDate> quantityDate = request ->
 				request.getInputDate() != null ? request.getInputDate() :
 				request.getEnteredAt();
@@ -252,20 +236,15 @@ public class WorkRequestService {
 			final int selectedMonth = m;
 			int quantity;
 			if (customerMonthlyQuantityRepository != null) {
-				Organization quantityOrganization = actor.getOrganization();
-				if (quantityOrganization == null) {
-					quantityOrganization = requests.stream()
-							.map(WorkRequest::getOrganization)
-							.filter(Objects::nonNull)
-							.findFirst()
-							.orElse(null);
-				}
-				if (quantityOrganization == null) {
-					quantity = 0;
+				if (hasRole(actor, "CUSTOMER")) {
+					Organization organization = actor.getOrganization();
+					quantity = organization == null ? 0
+							: customerMonthlyQuantityRepository
+									.findByOrganizationAndYearAndMonth(organization, year, selectedMonth)
+									.map(CustomerMonthlyQuantity::getQuantity).orElse(0);
 				} else {
-					quantity = customerMonthlyQuantityRepository
-							.findByOrganizationAndYearAndMonth(quantityOrganization, year, selectedMonth)
-							.map(CustomerMonthlyQuantity::getQuantity).orElse(0);
+					quantity = Math.toIntExact(
+							customerMonthlyQuantityRepository.sumQuantityByYearAndMonth(year, selectedMonth));
 				}
 			} else {
 				quantity = requests.stream()

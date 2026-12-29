@@ -13,6 +13,7 @@ import { FormSelect } from "@/components/ui/form-field";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/feedback";
 import { formatFullTimestamp } from "@/lib/utils";
 import { toJapaneseMessage } from "@/lib/api/client";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 
 export default function NotificationsPage() {
   const router = useRouter();
@@ -21,6 +22,7 @@ export default function NotificationsPage() {
   const [section, setSection] = useState<"active" | "trash">("active");
   const [month, setMonth] = useState<number | "">("");
   const [year, setYear] = useState<number | "">("");
+  const [deleteTarget, setDeleteTarget] = useState<{ id: number; title: string } | null>(null);
 
   const notifications = useQuery({
     queryKey: ["notifications", section, month, year],
@@ -84,9 +86,25 @@ export default function NotificationsPage() {
           <Button size="icon" variant="ghost" onClick={() => moveToTrash.mutate(item.id)} disabled={moveToTrash.isPending} aria-label="ゴミ箱へ移動"><Trash2 size={16} /></Button>
         </> : <>
           <Button size="icon" variant="ghost" onClick={() => restore.mutate(item.id)} disabled={restore.isPending} aria-label="復元"><RotateCcw size={16} /></Button>
-          <Button size="icon" variant="ghost" onClick={() => { if (window.confirm("この通知を完全に削除しますか？")) permanentDelete.mutate(item.id); }} disabled={permanentDelete.isPending} aria-label="完全に削除"><Trash2 size={16} /></Button>
+          <Button size="icon" variant="ghost" onClick={() => setDeleteTarget({ id: item.id, title: toJapaneseMessage(item.title) })} disabled={permanentDelete.isPending} aria-label="完全に削除"><Trash2 size={16} /></Button>
         </>}
       </div>
     </div>)}</div> : <EmptyState title={section === "trash" ? "ゴミ箱は空です" : "通知はありません"} description={section === "trash" ? "削除した通知がここに表示されます。" : "新しい通知がここに表示されます。"} />}</Card>
+    <ConfirmDialog
+      open={deleteTarget !== null}
+      title="通知を完全に削除しますか？"
+      description={deleteTarget ? `「${deleteTarget.title}」を完全に削除します。` : ""}
+      pending={permanentDelete.isPending}
+      onOpenChange={(open) => {
+        if (!open) setDeleteTarget(null);
+      }}
+      onConfirm={() => {
+        if (deleteTarget) {
+          permanentDelete.mutate(deleteTarget.id, {
+            onSuccess: () => setDeleteTarget(null),
+          });
+        }
+      }}
+    />
   </>;
 }

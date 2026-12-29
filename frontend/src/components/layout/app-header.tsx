@@ -18,9 +18,9 @@ const titles: Record<string, string> = {
   "/admin/users": "ユーザー管理",
   "/admin/companies": "企業管理",
   "/work-requests": "作業依頼",
-  "/statistics": "統計",
-  "/notifications": "通知",
-  "/settings": "設定",
+  "/statistics": "",
+  "/notifications": "",
+  "/settings": "",
 };
 
 export function AppHeader({ onMenuClick }: { onMenuClick: () => void }) {
@@ -69,7 +69,7 @@ export function AppHeader({ onMenuClick }: { onMenuClick: () => void }) {
   return (
     <header className="fixed inset-x-0 top-0 z-50 flex h-[76px] items-center justify-between border-b border-line bg-white/95 px-4 backdrop-blur md:px-8">
       <div
-        className="absolute left-0 top-0 flex h-[76px] w-[180px] items-center justify-center bg-white lg:w-[220px]"
+        className="absolute left-0 top-0 flex h-[76px] w-[180px] items-center justify-center bg-white pl-[5px] lg:w-[220px]"
       >
         <Image
           src="/ATAxDTP.png"

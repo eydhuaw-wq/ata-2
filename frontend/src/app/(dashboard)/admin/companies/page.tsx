@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { LoadingState, ErrorState } from "@/components/ui/feedback";
 import { toast } from "sonner";
 import { formatDate } from "@/lib/utils";
+import { getErrorMessage } from "@/lib/api/client";
 
 export default function AdminCompaniesPage() {
   const queryClient = useQueryClient();
@@ -27,10 +28,15 @@ export default function AdminCompaniesPage() {
       await queryClient.invalidateQueries({ queryKey: ["admin-organizations"] });
       toast.success("企業を登録しました");
     },
+    onError: (error) => toast.error(getErrorMessage(error)),
   });
   const toggle = useMutation({
     mutationFn: ({ id, active }: { id: number; active: boolean }) => adminApi.setOrganizationActive(id, active),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["admin-organizations"] }),
+    onSuccess: async (_response, variables) => {
+      await queryClient.invalidateQueries({ queryKey: ["admin-organizations"] });
+      toast.success(variables.active ? "企業を有効にしました" : "企業を無効にしました");
+    },
+    onError: (error) => toast.error(getErrorMessage(error)),
   });
 
   if (organizations.isPending || users.isPending) return <LoadingState label="企業を読み込み中" />;

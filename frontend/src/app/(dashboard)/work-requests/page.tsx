@@ -270,6 +270,16 @@ function WorkRequestsContent() {
     setCompanyInputDate("");
   };
 
+  useEffect(() => {
+    if (
+      query.isSuccess &&
+      selectedId !== null &&
+      !filtered.some((request) => request.id === selectedId)
+    ) {
+      clearForm();
+    }
+  }, [query.isSuccess, filtered, selectedId, isCustomer]);
+
   const selectRequest = (request: WorkRequest) => {
     setCreateMode(false);
     setSelectedId(request.id);
@@ -485,11 +495,11 @@ function WorkRequestsContent() {
       )}
       <Card className="work-request-filters mb-5">
         <div className="grid gap-3 p-4 md:grid-cols-2 xl:grid-cols-[minmax(160px,1fr)_minmax(180px,1.2fr)_minmax(160px,1fr)_minmax(160px,1fr)_minmax(160px,1fr)_auto_auto] xl:items-center">
-          <div className="flex min-w-0 items-center gap-2">
+          <div className="flex h-10 min-w-0 items-center gap-2">
             <span className="shrink-0 text-xs font-semibold text-slate-600">入力日</span>
             <select
               aria-label="入力年"
-              className="h-8 min-w-0 flex-1 rounded-lg border border-line bg-white px-2 text-xs"
+              className="h-10 min-w-0 flex-1 rounded-lg border border-line bg-white px-2 text-xs"
               value={year === "" ? "" : String(year)}
               onChange={(event) => {
                 setYear(event.target.value ? Number(event.target.value) : "");
@@ -503,7 +513,7 @@ function WorkRequestsContent() {
             </select>
             <select
               aria-label="入力月"
-              className="h-8 min-w-0 flex-1 rounded-lg border border-line bg-white px-2 text-xs"
+              className="h-10 min-w-0 flex-1 rounded-lg border border-line bg-white px-2 text-xs"
               value={month === "" ? "" : String(month)}
               onChange={(event) => {
                 setMonth(event.target.value ? Number(event.target.value) : "");
@@ -568,7 +578,7 @@ function WorkRequestsContent() {
             </span>
           </label>
           <FormSelect
-            className="min-w-0 text-xs [&>select]:h-8 [&>select]:px-2 [&>select]:py-1 [&>select]:text-xs"
+            className="min-w-0 text-xs [&>select]:h-10 [&>select]:px-2 [&>select]:py-1 [&>select]:text-xs"
             label="進捗状況"
             aria-label="進捗状況"
             value={status}

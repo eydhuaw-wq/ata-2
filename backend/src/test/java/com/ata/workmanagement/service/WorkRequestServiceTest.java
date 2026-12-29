@@ -3,10 +3,12 @@ package com.ata.workmanagement.service;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.mockito.ArgumentMatchers.isNull;
 
 import com.ata.workmanagement.common.enums.OrganizationType;
 import com.ata.workmanagement.common.enums.WorkRequestStatus;
@@ -28,6 +30,7 @@ import com.ata.workmanagement.repository.WorkRequestRepository;
 import com.ata.workmanagement.repository.WorkRequestRevisionRepository;
 import com.ata.workmanagement.repository.WorkRequestStaffRepository;
 import com.ata.workmanagement.repository.WorkStatusHistoryRepository;
+import com.ata.workmanagement.repository.CustomerMonthlyQuantityRepository;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -58,6 +61,8 @@ class WorkRequestServiceTest {
 	private WorkRequestEventRepository eventRepository;
 	@Mock
 	private WorkRequestHistoryRepository historyRepository;
+	@Mock
+	private CustomerMonthlyQuantityRepository customerMonthlyQuantityRepository;
 	@Mock
 	private NotificationService notificationService;
 
@@ -137,6 +142,38 @@ class WorkRequestServiceTest {
 
 		assertEquals(0, new BigDecimal("18").compareTo(result.actualTime()));
 		assertEquals(0, new BigDecimal("302").compareTo(result.difference()));
+	}
+
+	@Test
+	void staffStatisticsUseAllRequestsAndSumCustomerMonthlyQuantities() {
+		User staff = User.builder().id(6L).email("staff@example.com")
+				.roles(Set.of(Role.builder().name("STAFF").build())).build();
+		Organization firstOrganization = Organization.builder().id(10L).name("Customer A")
+				.organizationType(OrganizationType.CUSTOMER).build();
+		Organization secondOrganization = Organization.builder().id(11L).name("Customer B")
+				.organizationType(OrganizationType.CUSTOMER).build();
+		WorkRequest firstRequest = WorkRequest.builder().id(20L).organization(firstOrganization)
+				.inputDate(LocalDate.of(2026, 3, 5)).actualWorkHours(new BigDecimal("8")).build();
+		WorkRequest secondRequest = WorkRequest.builder().id(21L).organization(secondOrganization)
+				.inputDate(LocalDate.of(2026, 3, 10)).actualWorkHours(new BigDecimal("12")).build();
+		WorkRequestService statisticsService = new WorkRequestService(
+				userRepository, workRequestRepository, revisionRepository, staffRepository,
+				statusHistoryRepository, eventRepository, null, notificationService,
+				new WorkRequestMapperImpl(), customerMonthlyQuantityRepository);
+		when(userRepository.findByEmailIgnoreCase("staff@example.com")).thenReturn(Optional.of(staff));
+		when(workRequestRepository.searchFiltered(any(), any(), any(), any(), any(), any(), any(), any()))
+				.thenReturn(java.util.List.of(firstRequest, secondRequest));
+		when(customerMonthlyQuantityRepository.sumQuantityByYearAndMonth(anyInt(), anyInt()))
+				.thenAnswer(invocation -> invocation.<Integer>getArgument(1) == 3 ? 3L : 0L);
+
+		var result = statisticsService.statistics("staff@example.com", 2026, 3);
+
+		assertEquals(3, result.quantity());
+		assertEquals(0, new BigDecimal("20").compareTo(result.actualTime()));
+		assertEquals(0, new BigDecimal("480").compareTo(result.standardTime()));
+		assertEquals(0, new BigDecimal("460").compareTo(result.difference()));
+		verify(workRequestRepository).searchFiltered(
+				isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull());
 	}
 
 	@Test

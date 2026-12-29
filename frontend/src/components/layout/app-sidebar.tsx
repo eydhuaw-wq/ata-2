@@ -8,7 +8,6 @@ import { useAuthStore } from "@/stores/auth-store";
 import type { Role } from "@/types/api";
 
 const items: { label: string; href: string; icon: typeof ClipboardList; roles: Role[] }[] = [
-  { label: "統計情報", href: "/admin", icon: ChartNoAxesCombined, roles: ["ADMIN"] },
   { label: "統計", href: "/statistics", icon: ChartNoAxesCombined, roles: ["ADMIN", "STAFF", "CUSTOMER"] },
   { label: "ユーザー管理", href: "/admin/users", icon: Users, roles: ["ADMIN"] },
   { label: "企業管理", href: "/admin/companies", icon: Building2, roles: ["ADMIN"] },

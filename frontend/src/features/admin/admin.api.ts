@@ -22,7 +22,7 @@ export const adminApi = {
     email: string;
     username?: string;
     password: string;
-    organizationId: number;
+    organizationId?: number;
     roles: string[];
     staffCategoryCodes?: string[];
   }) => (await api.post<ApiResponse<User>>("/users", body)).data.data,

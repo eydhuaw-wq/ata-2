@@ -70,7 +70,7 @@ function StatisticsContent() {
   });
 
   return (
-    <>
+    <div className="pb-24">
       <PageHeader title="" description="" />
       <Card className="statistics-summary mb-5 ml-auto w-full max-w-[760px] border-orange-200 !bg-orange-50 p-4">
         <div className="grid grid-cols-2 gap-3">
@@ -211,7 +211,7 @@ function StatisticsContent() {
         )}
       </Card>
       {selectedRequestId !== null && (
-        <Card className="mt-5">
+        <Card className="mt-5 ml-auto w-[70%]">
           {history.isPending || events.isPending ? (
             <LoadingState label="更新履歴を読み込み中" />
           ) : history.isError || events.isError ? (
@@ -277,7 +277,7 @@ function StatisticsContent() {
           )}
         </Card>
       )}
-    </>
+    </div>
   );
 }
 

@@ -1,11 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { KeyRound } from "lucide-react";
+import { Eye, EyeOff, KeyRound } from "lucide-react";
 import { useAuthStore } from "@/stores/auth-store";
 import { PageHeader } from "@/components/ui/page-header";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { FormInput } from "@/components/ui/form-field";
 import { Button } from "@/components/ui/button";
 import { changePassword } from "@/features/auth/auth.api";
 import { toast } from "sonner";
@@ -17,6 +16,9 @@ export default function SettingsPage() {
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [pending, setPending] = useState(false);
+  const [showCurrentPassword, setShowCurrentPassword] = useState(false);
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
   const submitPasswordChange = async () => {
     if (newPassword.length < 12) {
@@ -62,29 +64,33 @@ export default function SettingsPage() {
           <KeyRound className="text-brand-700" size={18} />
         </CardHeader>
         <CardContent className="space-y-4">
-          <FormInput
-            label="現在のパスワード"
-            type="password"
-            required
-            value={currentPassword}
-            onChange={(event) => setCurrentPassword(event.target.value)}
-          />
-          <FormInput
-            label="新しいパスワード"
-            type="password"
-            required
-            minLength={12}
-            value={newPassword}
-            onChange={(event) => setNewPassword(event.target.value)}
-          />
-          <FormInput
-            label="新しいパスワード（確認）"
-            type="password"
-            required
-            minLength={12}
-            value={confirmPassword}
-            onChange={(event) => setConfirmPassword(event.target.value)}
-          />
+          <label className="field">
+            <span className="field-label">現在のパスワード</span>
+            <div className="relative">
+              <input className="pr-11" type={showCurrentPassword ? "text" : "password"} required value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} />
+              <button type="button" className="absolute right-3 top-1/2 -translate-y-1/2 text-muted hover:text-ink" onClick={() => setShowCurrentPassword((value) => !value)} aria-label={showCurrentPassword ? "現在のパスワードを隠す" : "現在のパスワードを表示"}>
+                {showCurrentPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+              </button>
+            </div>
+          </label>
+          <label className="field">
+            <span className="field-label">新しいパスワード</span>
+            <div className="relative">
+              <input className="pr-11" type={showNewPassword ? "text" : "password"} required minLength={12} value={newPassword} onChange={(event) => setNewPassword(event.target.value)} />
+              <button type="button" className="absolute right-3 top-1/2 -translate-y-1/2 text-muted hover:text-ink" onClick={() => setShowNewPassword((value) => !value)} aria-label={showNewPassword ? "新しいパスワードを隠す" : "新しいパスワードを表示"}>
+                {showNewPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+              </button>
+            </div>
+          </label>
+          <label className="field">
+            <span className="field-label">新しいパスワード（確認）</span>
+            <div className="relative">
+              <input className="pr-11" type={showConfirmPassword ? "text" : "password"} required minLength={12} value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} />
+              <button type="button" className="absolute right-3 top-1/2 -translate-y-1/2 text-muted hover:text-ink" onClick={() => setShowConfirmPassword((value) => !value)} aria-label={showConfirmPassword ? "確認用パスワードを隠す" : "確認用パスワードを表示"}>
+                {showConfirmPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+              </button>
+            </div>
+          </label>
           <Button
             disabled={pending || !currentPassword || !newPassword || !confirmPassword}
             onClick={submitPasswordChange}
