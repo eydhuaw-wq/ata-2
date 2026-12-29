@@ -3,6 +3,8 @@ package com.ata.workmanagement.service;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -17,9 +19,11 @@ import com.ata.workmanagement.entity.User;
 import com.ata.workmanagement.repository.UserRepository;
 import com.ata.workmanagement.dto.UpdateWorkRequestRequest;
 import com.ata.workmanagement.entity.WorkRequest;
+import com.ata.workmanagement.entity.WorkRequestHistory;
 import com.ata.workmanagement.entity.WorkRequestRevision;
 import com.ata.workmanagement.mapper.WorkRequestMapperImpl;
 import com.ata.workmanagement.repository.WorkRequestEventRepository;
+import com.ata.workmanagement.repository.WorkRequestHistoryRepository;
 import com.ata.workmanagement.repository.WorkRequestRepository;
 import com.ata.workmanagement.repository.WorkRequestRevisionRepository;
 import com.ata.workmanagement.repository.WorkRequestStaffRepository;
@@ -52,6 +56,8 @@ class WorkRequestServiceTest {
 	private WorkStatusHistoryRepository statusHistoryRepository;
 	@Mock
 	private WorkRequestEventRepository eventRepository;
+	@Mock
+	private WorkRequestHistoryRepository historyRepository;
 	@Mock
 	private NotificationService notificationService;
 
@@ -150,6 +156,46 @@ class WorkRequestServiceTest {
 
 		assertEquals(newDate, workRequest.getDesiredDeliveryDate());
 		assertEquals(newDateTime, workRequest.getDesiredDeliveryDatetime());
+		assertEquals("Old title", workRequest.getTitle());
+	}
+
+	@Test
+	void staffCanUpdateOnlyTheDesiredDeliveryDate() {
+		User staff = User.builder().id(6L).email("staff@example.com")
+				.roles(Set.of(Role.builder().name("STAFF").build())).build();
+		LocalDate newDate = LocalDate.of(2026, 4, 10);
+		Instant newDateTime = Instant.parse("2026-04-10T02:00:00Z");
+		WorkRequestService serviceWithHistory = new WorkRequestService(
+				userRepository, workRequestRepository, revisionRepository, staffRepository,
+				statusHistoryRepository, eventRepository, historyRepository, notificationService,
+				new WorkRequestMapperImpl(), null);
+		when(userRepository.findByEmailIgnoreCase("staff@example.com")).thenReturn(Optional.of(staff));
+		when(workRequestRepository.findById(4L)).thenReturn(Optional.of(workRequest));
+		when(workRequestRepository.save(any(WorkRequest.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+		serviceWithHistory.update("staff@example.com", 4L, new UpdateWorkRequestRequest(
+				null, null, null, null, null, null, null, "Staff deadline update",
+				null, null, null, null, null, null, null, null,
+				newDate, null, newDateTime, null));
+
+		assertEquals(newDate, workRequest.getDesiredDeliveryDate());
+		assertEquals(newDateTime, workRequest.getDesiredDeliveryDatetime());
+		assertEquals("Old title", workRequest.getTitle());
+		verify(historyRepository, never()).save(any(WorkRequestHistory.class));
+		verifyNoInteractions(eventRepository);
+	}
+
+	@Test
+	void staffCannotUpdateCustomerFieldsThroughGeneralUpdate() {
+		User staff = User.builder().id(6L).email("staff@example.com")
+				.roles(Set.of(Role.builder().name("STAFF").build())).build();
+		when(userRepository.findByEmailIgnoreCase("staff@example.com")).thenReturn(Optional.of(staff));
+
+		assertThrows(BusinessException.class, () -> service.update("staff@example.com", 4L,
+				new UpdateWorkRequestRequest(
+						"Changed title", null, null, null, null, null, null, null,
+						null, null, null, null, null, null, null, null,
+						LocalDate.of(2026, 4, 10), null, Instant.parse("2026-04-10T02:00:00Z"), null)));
 		assertEquals("Old title", workRequest.getTitle());
 	}
 

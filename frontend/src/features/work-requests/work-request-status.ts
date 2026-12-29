@@ -1,24 +1,24 @@
 import type { RequestStatus } from "@/types/api";
 
 export const workRequestStatusLabels: Record<RequestStatus, string> = {
-  ATA_INPUT: "受付済み",
+  ATA_INPUT: "入稿",
   ATA_CORRECTING: "差し戻し",
   ATA_INTERNAL_1: "内校１",
   ATA_INTERNAL_2: "内校２",
   ATA_INTERNAL_3: "内校３",
   ATA_INTERNAL_4: "内校４",
   ATA_COMPLETED: "完了",
-  DTP_RECEIVED_PENDING: "受注済み",
-  DTP_IN_PROGRESS: "対応中",
-  DTP_DELIVERED: "納品済み",
+  DTP_RECEIVED_PENDING: "受注→未作業",
+  DTP_IN_PROGRESS: "作業中",
+  DTP_DELIVERED: "納品済",
 };
 
 const legacyStatusLabels: Record<string, string> = {
-  SUBMITTED: "受付済み",
-  ACCEPTED: "受注済み",
-  IN_PROGRESS: "対応中",
+  SUBMITTED: "入稿",
+  ACCEPTED: "受注→未作業",
+  IN_PROGRESS: "作業中",
   REVIEWING: "確認中",
-  DELIVERED: "納品済み",
+  DELIVERED: "納品済",
   REVISION_REQUESTED: "差し戻し",
   COMPLETED: "完了",
   CANCELLED: "キャンセル",

@@ -395,11 +395,13 @@ function WorkRequestsContent() {
     onError: () => toast.error("入力内容をご確認ください"),
   });
 
-  const adminDeadlineMutation = useMutation({
+  const deliveryDateMutation = useMutation({
     mutationFn: () => workRequestsApi.update(selectedId!, {
       desiredDeliveryDate: deadline ? deadline.slice(0, 10) : null,
       deadlineDatetime: deadline ? japanDateTimeToInstant(deadline) : null,
-      comment: "管理者が納品希望日を変更しました",
+      comment: isAdmin
+        ? "管理者が納品希望日を変更しました"
+        : "スタッフが納品希望日を変更しました",
     }),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["work-requests"] });
@@ -474,7 +476,7 @@ function WorkRequestsContent() {
         title=""
         description=""
       />
-      {(!isCompany || isAdmin) && (
+      {(!isCompany || selectedId !== null) && (
         <Card className="mb-5 overflow-hidden">
           <div className="p-4">
             <div id="work-request-editor-slot" className="min-w-0" />
@@ -717,7 +719,7 @@ function WorkRequestsContent() {
       </Card>
       </div>
 
-      {(!isCompany || isAdmin) &&
+      {(!isCompany || selectedId !== null) &&
         typeof document !== "undefined" &&
         document.getElementById("work-request-editor-slot") &&
         createPortal(
@@ -728,12 +730,14 @@ function WorkRequestsContent() {
               if (!isAdmin && event.target === event.currentTarget) beginCreateFromLatest();
             }}
           >
-            {isAdmin ? (
+            {isAdmin || isCompany ? (
               selected.isError ? (
                 <ErrorState
                   error={selected.error}
                   onRetry={() => void selected.refetch()}
                 />
+              ) : selected.isPending ? (
+                <LoadingState label="作業依頼を読み込み中" />
               ) : selectedId !== null && selectedRequest ? (
                 <div className="grid grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-4">
                   <FormInput
@@ -808,15 +812,15 @@ function WorkRequestsContent() {
                       キャンセル
                     </Button>
                     <Button
-                      disabled={adminDeadlineMutation.isPending || !deadline}
-                      onClick={() => adminDeadlineMutation.mutate()}
+                      disabled={deliveryDateMutation.isPending || !deadline}
+                      onClick={() => deliveryDateMutation.mutate()}
                     >
-                      {adminDeadlineMutation.isPending ? "更新中..." : "更新"}
+                      {deliveryDateMutation.isPending ? "更新中..." : "更新"}
                     </Button>
                   </div>
-                  {adminDeadlineMutation.isError && (
+                  {deliveryDateMutation.isError && (
                     <p role="alert" className="text-sm text-red-700 xl:col-span-4">
-                      {getErrorMessage(adminDeadlineMutation.error)}
+                      {getErrorMessage(deliveryDateMutation.error)}
                     </p>
                   )}
                 </div>

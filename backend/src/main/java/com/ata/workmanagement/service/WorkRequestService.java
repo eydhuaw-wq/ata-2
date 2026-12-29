@@ -426,8 +426,8 @@ public class WorkRequestService {
 	@Transactional
 	public WorkRequestResponse update(String email, Long requestId, UpdateWorkRequestRequest request) {
 		User actor = findUser(email);
-		if (hasRole(actor, "ADMIN")) {
-			return updateDesiredDeliveryDateAsAdmin(actor, requestId, request);
+		if (hasRole(actor, "ADMIN") || hasRole(actor, "STAFF")) {
+			return updateDesiredDeliveryDateAsStaff(actor, requestId, request);
 		}
 		requireRole(actor, "CUSTOMER");
 		WorkRequest workRequest = findAccessibleRequest(actor, requestId);
@@ -511,8 +511,9 @@ public class WorkRequestService {
 		return mapper.toResponse(workRequest);
 	}
 
-	private WorkRequestResponse updateDesiredDeliveryDateAsAdmin(User actor, Long requestId,
+	private WorkRequestResponse updateDesiredDeliveryDateAsStaff(User actor, Long requestId,
 			UpdateWorkRequestRequest request) {
+		requireProductionRole(actor);
 		if (request.title() != null || request.description() != null || request.deadline() != null
 				|| request.requestCode() != null || request.department() != null || request.deliveryFormat() != null
 				|| request.note() != null || request.st1() != null || request.inputDate() != null
@@ -520,7 +521,7 @@ public class WorkRequestService {
 				|| request.departmentContactPerson() != null || request.projectName() != null
 				|| request.workContent() != null || request.fileType() != null || request.remarks() != null
 				|| request.quantity() != null) {
-			throw new BusinessException("Administrators may only update the desired delivery date", HttpStatus.FORBIDDEN);
+			throw new BusinessException("Staff may only update the desired delivery date", HttpStatus.FORBIDDEN);
 		}
 		if (request.desiredDeliveryDate() == null || request.deadlineDatetime() == null) {
 			throw new BusinessException("A desired delivery date and time are required", HttpStatus.BAD_REQUEST);
@@ -538,8 +539,6 @@ public class WorkRequestService {
 
 		workRequest.setUpdatedBy(actor);
 		workRequestRepository.save(workRequest);
-		saveHistory(workRequest, actor, "STAFF", "UPDATE", changes);
-		recordEvent(workRequest, actor, EventType.DEADLINE_CHANGED, changes);
 		return mapper.toResponse(workRequest);
 	}
 
