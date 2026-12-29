@@ -16,16 +16,16 @@ const statusClasses: Record<RequestStatus, string> = {
 
 export function StatusBadge({ status, className }: { status: RequestStatus; className?: string }) {
   const labels: Record<RequestStatus, string> = {
-    ATA_INPUT: "入稿",
-    ATA_CORRECTING: "校正中",
+    ATA_INPUT: "受付済み",
+    ATA_CORRECTING: "差し戻し",
     ATA_INTERNAL_1: "内校１",
     ATA_INTERNAL_2: "内校２",
     ATA_INTERNAL_3: "内校３",
     ATA_INTERNAL_4: "内校４",
     ATA_COMPLETED: "完了",
-    DTP_RECEIVED_PENDING: "受注→未作業",
-    DTP_IN_PROGRESS: "作業中",
-    DTP_DELIVERED: "納品済",
+    DTP_RECEIVED_PENDING: "受注済み",
+    DTP_IN_PROGRESS: "対応中",
+    DTP_DELIVERED: "納品済み",
   };
   return <span className={cn("inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-bold ring-1 ring-inset", statusClasses[status], className)}>{labels[status]}</span>;
 }

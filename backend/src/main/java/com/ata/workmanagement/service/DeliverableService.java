@@ -53,7 +53,7 @@ public class DeliverableService {
 				.payload(Map.of("deliverableId", deliverable.getId(), "fileFormat", deliverable.getFileFormat().name()))
 				.build());
 		notificationService.create(workRequest.getRequestedBy(), workRequest, NotificationType.DELIVERABLE_RECORDED,
-				"Deliverable recorded", "A deliverable was added: " + deliverable.getName());
+				"成果物が登録されました", "成果物が追加されました：" + deliverable.getName());
 		return deliverableMapper.toResponse(deliverable);
 	}
 

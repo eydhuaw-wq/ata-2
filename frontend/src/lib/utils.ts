@@ -19,11 +19,38 @@ export function formatDate(value: string | null | undefined, options?: Intl.Date
   if (!value) return "—";
   const date = new Date(value.length === 10 ? `${value}T00:00:00` : value);
   if (Number.isNaN(date.getTime())) return "—";
-  return new Intl.DateTimeFormat("vi-VN", options ?? { month: "short", day: "numeric", year: "numeric" }).format(date);
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Tokyo",
+    year: "2-digit",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(date).reduce<Record<string, string>>((out, part) => {
+    if (part.type !== "literal") out[part.type] = part.value;
+    return out;
+  }, {});
+  return `${parts.year}/${parts.month}/${parts.day}`;
 }
 
 export function toDateInput(value?: string | null) {
   return value ? value.slice(0, 10) : "";
+}
+
+export function getJapanDateInput(date = new Date()) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Tokyo",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(date).reduce<Record<string, string>>((out, part) => {
+    if (part.type !== "literal") out[part.type] = part.value;
+    return out;
+  }, {});
+  return `${parts.year}-${parts.month}-${parts.day}`;
+}
+
+export function japanDateTimeToInstant(value: string) {
+  if (!value) return null;
+  return new Date(`${value}:00+09:00`).toISOString();
 }
 
 export function toDateTimeInput(value?: string | null) {
@@ -61,7 +88,7 @@ export function formatDateTime(value: string | null | undefined) {
     if (part.type !== "literal") out[part.type] = part.value;
     return out;
   }, {});
-  return `${parts.day}/${parts.month}/${parts.year} ${parts.hour}:${parts.minute}`;
+  return `${parts.year}/${parts.month}/${parts.day} ${parts.hour}:${parts.minute}`;
 }
 
 export function formatFullTimestamp(value: string | null | undefined) {
@@ -80,7 +107,7 @@ export function formatFullTimestamp(value: string | null | undefined) {
     if (part.type !== "literal") out[part.type] = part.value;
     return out;
   }, {});
-  return `${parts.day}/${parts.month}/${parts.year} ${parts.hour}:${parts.minute}`;
+  return `${parts.year}/${parts.month}/${parts.day} ${parts.hour}:${parts.minute}`;
 }
 
 export function formatHistoryDateTime(value: string | null | undefined) {
@@ -104,5 +131,5 @@ export function formatHistoryTimestamp(value: string | null | undefined) {
     if (part.type !== "literal") out[part.type] = part.value;
     return out;
   }, {});
-  return `${parts.year}/${parts.month}/${parts.day} ${parts.hour}:${parts.minute}:${parts.second}`;
+  return `${parts.year.slice(-2)}/${parts.month}/${parts.day} ${parts.hour}:${parts.minute}:${parts.second}`;
 }

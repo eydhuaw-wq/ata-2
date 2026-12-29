@@ -134,7 +134,7 @@ public class WorkRequestController {
 	}
 
 	@PatchMapping("/{requestId}/status")
-	@PreAuthorize("hasRole('COMPANY') or hasRole('ADMIN') or hasRole('STAFF') or hasRole('CUSTOMER')")
+	@PreAuthorize("hasRole('ADMIN') or hasRole('STAFF') or hasRole('CUSTOMER')")
 	public ApiResponse<WorkRequestResponse> updateStatus(@AuthenticationPrincipal String email,
 			@PathVariable Long requestId, @Valid @RequestBody UpdateWorkRequestStatusRequest request) {
 		return ApiResponse.success("Work request status updated successfully",
@@ -142,7 +142,7 @@ public class WorkRequestController {
 	}
 
 	@PatchMapping("/{requestId}/processing")
-	@PreAuthorize("hasRole('COMPANY') or hasRole('ADMIN') or hasRole('STAFF')")
+	@PreAuthorize("hasRole('ADMIN') or hasRole('STAFF')")
 	public ApiResponse<WorkRequestResponse> updateProcessing(@AuthenticationPrincipal String email,
 			@PathVariable Long requestId, @Valid @RequestBody UpdateWorkRequestProcessingRequest request) {
 		return ApiResponse.success("Work request processing updated successfully",

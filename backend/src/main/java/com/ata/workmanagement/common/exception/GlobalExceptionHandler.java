@@ -33,28 +33,28 @@ public class GlobalExceptionHandler {
 		Map<String, String> errors = new LinkedHashMap<>();
 		exception.getBindingResult().getFieldErrors().forEach(error ->
 				errors.putIfAbsent(error.getField(), error.getDefaultMessage()));
-		return response(HttpStatus.BAD_REQUEST, "Validation failed", errors);
+		return response(HttpStatus.BAD_REQUEST, "入力内容を確認してください。", errors);
 	}
 
 	@ExceptionHandler(AccessDeniedException.class)
 	public ResponseEntity<ErrorResponse> handleAccessDenied(AccessDeniedException exception) {
-		return response(HttpStatus.FORBIDDEN, "Access denied", Map.of());
+		return response(HttpStatus.FORBIDDEN, "アクセスが拒否されました。", Map.of());
 	}
 
 	@ExceptionHandler(AuthenticationException.class)
 	public ResponseEntity<ErrorResponse> handleAuthentication(AuthenticationException exception) {
-		return response(HttpStatus.UNAUTHORIZED, "Authentication required", Map.of());
+		return response(HttpStatus.UNAUTHORIZED, "認証が必要です。", Map.of());
 	}
 
 	@ExceptionHandler(DataIntegrityViolationException.class)
 	public ResponseEntity<ErrorResponse> handleDataIntegrity(DataIntegrityViolationException exception) {
-		return response(HttpStatus.CONFLICT, "The request conflicts with existing data", Map.of());
+		return response(HttpStatus.CONFLICT, "既存のデータと競合しています。", Map.of());
 	}
 
 	@ExceptionHandler(Exception.class)
 	public ResponseEntity<ErrorResponse> handleUnexpected(Exception exception) {
 		logger.error("Unhandled application exception", exception);
-		return response(HttpStatus.INTERNAL_SERVER_ERROR, "An unexpected error occurred", Map.of());
+		return response(HttpStatus.INTERNAL_SERVER_ERROR, "エラーが発生しました。", Map.of());
 	}
 
 	private ResponseEntity<ErrorResponse> response(HttpStatus status, String message, Map<String, String> errors) {

@@ -102,51 +102,48 @@ public class DemoDataInitializer implements ApplicationRunner {
 		}
 		validatePassword();
 
-		Role adminRole = getOrCreateRole("ADMIN", "System administrator");
-		Role companyRole = getOrCreateRole("COMPANY", "Công ty tiếp nhận và xử lý yêu cầu");
-		Role customerRole = getOrCreateRole("CUSTOMER", "Người dùng của tổ chức khách hàng");
-		Role staffRole = getOrCreateRole("STAFF", "Nhân viên nhà cung cấp");
-		StaffCategory japaneseCategory = getOrCreateStaffCategory("JAPANESE", "Tiếng Nhật");
-		StaffCategory technicalCategory = getOrCreateStaffCategory("TECHNICAL", "Kỹ thuật");
+		Role adminRole = getOrCreateRole("ADMIN", "システム管理者");
+		Role customerRole = getOrCreateRole("CUSTOMER", "顧客組織のユーザー");
+		Role staffRole = getOrCreateRole("STAFF", "プロバイダー組織の従業員");
+		StaffCategory japaneseCategory = getOrCreateStaffCategory("JAPANESE", "日本語");
+		StaffCategory technicalCategory = getOrCreateStaffCategory("TECHNICAL", "技術");
 
-		Organization customerOrganization = getOrCreateOrganization("Công ty ATA Việt Nam", OrganizationType.CUSTOMER,
-				"Phòng Thiết kế và Truyền thông", "ata-demo@ata-dtp.test");
-		Organization providerOrganization = getOrCreateOrganization("DTP+ Việt Nam", OrganizationType.PROVIDER,
-				"Đội Sản xuất", "dtp-demo@ata-dtp.test");
+		Organization customerOrganization = getOrCreateOrganization("株式会社サンプル", OrganizationType.CUSTOMER,
+				"デザイン・広報部", "ata-demo@ata-dtp.test");
+		Organization providerOrganization = getOrCreateOrganization("DTP+株式会社", OrganizationType.PROVIDER,
+			 "制作部", "dtp-demo@ata-dtp.test");
 
-		User admin = getOrCreateUser("admin.demo@ata-dtp.test", "Quản trị viên ATA", providerOrganization,
+		User admin = getOrCreateUser("admin.demo@ata-dtp.test", "田中 太郎", providerOrganization,
 				adminRole, Set.of());
-		getOrCreateUser("company.demo@ata-dtp.test", "Công ty DTP+", providerOrganization,
-				companyRole, Set.of());
-		User customer = getOrCreateUser("customer.demo@ata-dtp.test", "Nguyễn Minh Anh", customerOrganization,
+		User customer = getOrCreateUser("customer.demo@ata-dtp.test", "佐藤 花子", customerOrganization,
 				customerRole, Set.of());
-		User japaneseStaff = getOrCreateUser("staff.jp.demo@ata-dtp.test", "Trần Nhật Linh", providerOrganization,
+		User japaneseStaff = getOrCreateUser("staff.jp.demo@ata-dtp.test", "高橋 美咲", providerOrganization,
 				staffRole, Set.of(japaneseCategory));
-		User technicalStaff = getOrCreateUser("staff.tech.demo@ata-dtp.test", "Lê Quang Huy", providerOrganization,
+		User technicalStaff = getOrCreateUser("staff.tech.demo@ata-dtp.test", "山田 翔", providerOrganization,
 				staffRole, Set.of(technicalCategory));
 
 		getOrCreateWorkRequest(customerOrganization, customer,
-				"Thiết kế chiến dịch mùa hè", "Thiết kế bộ hình mạng xã hội, banner và ấn phẩm quảng cáo cho chiến dịch ra mắt mùa hè.",
+				"夏季キャンペーンのデザイン", "夏季キャンペーン向けのSNS画像、バナー、および広告資料を制作します。",
 				WorkRequestStatus.ATA_INPUT, LocalDate.now().plusDays(14), null, BigDecimal.ZERO);
 		WorkRequest inProgressRequest = getOrCreateWorkRequest(customerOrganization, customer,
-				"Địa phương hóa catalogue sản phẩm", "Dịch catalogue sang tiếng Nhật và chuẩn bị bố cục kỹ thuật dành cho thị trường Nhật Bản.",
+				"製品カタログのローカライズ", "カタログを日本語に翻訳し、日本市場向けの技術レイアウトを作成します。",
 				WorkRequestStatus.DTP_IN_PROGRESS, LocalDate.now().plusDays(7), new BigDecimal("18.00"), BigDecimal.ZERO);
 		WorkRequest deliveredRequest = getOrCreateWorkRequest(customerOrganization, customer,
-				"Thiết kế hồ sơ năng lực công ty", "Xây dựng slide thuyết trình chuyên nghiệp giới thiệu hồ sơ năng lực và dự án tiêu biểu.",
+				"会社案内資料のデザイン", "会社の実績や強みを紹介する、ビジネス向けのプレゼンテーション資料を制作します。",
 				WorkRequestStatus.DTP_DELIVERED, LocalDate.now().minusDays(1), new BigDecimal("10.00"),
 				new BigDecimal("8.50"));
 
 		seedAssignment(inProgressRequest, japaneseStaff, admin);
 		seedAssignment(inProgressRequest, technicalStaff, admin);
 		seedAssignment(deliveredRequest, technicalStaff, admin);
-		seedEstimate(inProgressRequest, admin, new BigDecimal("18.00"), "Ước lượng dự án địa phương hóa catalogue");
-		seedEstimate(deliveredRequest, admin, new BigDecimal("10.00"), "Ước lượng dự án hồ sơ năng lực");
-		seedStatus(inProgressRequest, admin, WorkRequestStatus.DTP_RECEIVED_PENDING, "Công ty đã tiếp nhận yêu cầu");
-		seedStatus(inProgressRequest, admin, WorkRequestStatus.DTP_IN_PROGRESS, "Bắt đầu triển khai sản xuất");
-		seedStatus(deliveredRequest, admin, WorkRequestStatus.DTP_DELIVERED, "Đã bàn giao sản phẩm cho khách hàng");
-		seedTimeEntry(inProgressRequest, japaneseStaff, new BigDecimal("3.50"), "Kiểm tra bản dịch tiếng Nhật");
-		seedTimeEntry(inProgressRequest, technicalStaff, new BigDecimal("2.00"), "Chuẩn bị bố cục kỹ thuật");
-		seedTimeEntry(deliveredRequest, technicalStaff, new BigDecimal("8.50"), "Sản xuất bản trình bày hồ sơ năng lực");
+		seedEstimate(inProgressRequest, admin, new BigDecimal("18.00"), "カタログローカライズの見積");
+		seedEstimate(deliveredRequest, admin, new BigDecimal("10.00"), "会社案内資料の見積");
+		seedStatus(inProgressRequest, admin, WorkRequestStatus.DTP_RECEIVED_PENDING, "会社が依頼を受領しました");
+		seedStatus(inProgressRequest, admin, WorkRequestStatus.DTP_IN_PROGRESS, "制作を開始しました");
+		seedStatus(deliveredRequest, admin, WorkRequestStatus.DTP_DELIVERED, "顧客へ納品しました");
+		seedTimeEntry(inProgressRequest, japaneseStaff, new BigDecimal("3.50"), "日本語訳を確認");
+		seedTimeEntry(inProgressRequest, technicalStaff, new BigDecimal("2.00"), "技術レイアウトを作成");
+		seedTimeEntry(deliveredRequest, technicalStaff, new BigDecimal("8.50"), "会社案内資料を制作");
 		seedDeliverable(deliveredRequest, technicalStaff);
 		seedConfirmation(deliveredRequest, admin);
 		seedMonthlyCapacity();
@@ -171,11 +168,15 @@ public class DemoDataInitializer implements ApplicationRunner {
 
 	private Organization getOrCreateOrganization(String name, OrganizationType type, String contact, String email) {
 		Organization organization = organizationRepository.findFirstByNameAndOrganizationType(name, type).orElse(null);
-		if (organization == null && name.equals("Công ty ATA Việt Nam")) {
-			organization = organizationRepository.findFirstByNameAndOrganizationType("ATA Demo Customer", type).orElse(null);
+		if (organization == null && name.equals("株式会社サンプル")) {
+			organization = organizationRepository.findFirstByNameAndOrganizationType("ATA Demo Customer", type)
+					.or(() -> organizationRepository.findFirstByNameAndOrganizationType("Công ty ATA Việt Nam", type))
+					.orElse(null);
 		}
-		if (organization == null && name.equals("DTP+ Việt Nam")) {
-			organization = organizationRepository.findFirstByNameAndOrganizationType("DTP+ Demo Provider", type).orElse(null);
+		if (organization == null && name.equals("DTP+株式会社")) {
+			organization = organizationRepository.findFirstByNameAndOrganizationType("DTP+ Demo Provider", type)
+					.or(() -> organizationRepository.findFirstByNameAndOrganizationType("DTP+ Việt Nam", type))
+					.orElse(null);
 		}
 		if (organization == null) {
 			return organizationRepository.save(Organization.builder().name(name).organizationType(type)
@@ -218,11 +219,15 @@ public class DemoDataInitializer implements ApplicationRunner {
 			BigDecimal confirmedHours) {
 		WorkRequest request = workRequestRepository.findFirstByTitleAndOrganizationId(title, organization.getId()).orElse(null);
 		if (request == null) {
-			String oldTitle = title.equals("Thiết kế chiến dịch mùa hè") ? "Summer Campaign Design Package"
-					: title.equals("Địa phương hóa catalogue sản phẩm") ? "Product Catalog Localization"
-					: title.equals("Thiết kế hồ sơ năng lực công ty") ? "Corporate Profile Presentation" : null;
-			if (oldTitle != null) {
+			String[] oldTitles = title.equals("夏季キャンペーンのデザイン")
+					? new String[]{"Summer Campaign Design Package", "Thiết kế chiến dịch mùa hè"}
+					: title.equals("製品カタログのローカライズ")
+						? new String[]{"Product Catalog Localization", "Địa phương hóa catalogue sản phẩm"}
+						: title.equals("会社案内資料のデザイン")
+							? new String[]{"Corporate Profile Presentation", "Thiết kế hồ sơ năng lực công ty"} : new String[0];
+			for (String oldTitle : oldTitles) {
 				request = workRequestRepository.findFirstByTitleAndOrganizationId(oldTitle, organization.getId()).orElse(null);
+				if (request != null) break;
 			}
 		}
 		if (request == null) {
@@ -270,10 +275,10 @@ public class DemoDataInitializer implements ApplicationRunner {
 	}
 
 	private void seedDeliverable(WorkRequest request, User recordedBy) {
-		String name = "Ho-so-nang-luc-cong-ty-final.pptx";
+		String name = "会社案内資料_final.pptx";
 		if (!deliverableRepository.existsByWorkRequestIdAndName(request.getId(), name)) {
 			deliverableRepository.save(Deliverable.builder().workRequest(request).recordedBy(recordedBy).name(name)
-					.description("Sản phẩm demo, chưa lưu tệp thực tế trên hệ thống.")
+					.description("デモ成果物です。実ファイルはシステムに保存されていません。")
 					.fileFormat(FileFormat.PPTX).build());
 		}
 	}
@@ -283,7 +288,7 @@ public class DemoDataInitializer implements ApplicationRunner {
 				ConfirmationType.INITIAL)) {
 			workHourConfirmationRepository.save(WorkHourConfirmation.builder().workRequest(request)
 					.confirmedBy(confirmedBy).hours(new BigDecimal("8.50")).confirmationType(ConfirmationType.INITIAL)
-					.note("Xác nhận giờ làm ban đầu").build());
+					.note("初期作業時間を確定").build());
 		}
 	}
 
@@ -296,11 +301,11 @@ public class DemoDataInitializer implements ApplicationRunner {
 	}
 
 	private void seedNotification(User user, WorkRequest request) {
-		String title = "Đã bắt đầu sản xuất: Địa phương hóa catalogue";
+		String title = "制作を開始しました：カタログのローカライズ";
 		if (!notificationRepository.existsByUserIdAndWorkRequestIdAndTitle(user.getId(), request.getId(), title)) {
 			notificationRepository.save(Notification.builder().user(user).workRequest(request)
 					.notificationType(NotificationType.STATUS_CHANGED).title(title)
-					.message("Đội DTP+ đã bắt đầu xử lý yêu cầu của bạn.").read(false).build());
+					.message("DTP+チームが依頼の処理を開始しました。").read(false).build());
 		}
 	}
 }

@@ -49,7 +49,7 @@ class DemoDataInitializerTest {
 		demoDataInitializer.run(new DefaultApplicationArguments(new String[0]));
 
 		assertThat(organizationRepository.count()).isEqualTo(2);
-		assertThat(userRepository.count()).isEqualTo(5);
+		assertThat(userRepository.count()).isEqualTo(4);
 		assertThat(workRequestRepository.count()).isEqualTo(3);
 		assertThat(timeEntryRepository.count()).isEqualTo(3);
 		assertThat(deliverableRepository.count()).isEqualTo(1);

@@ -8,6 +8,7 @@ import static org.mockito.Mockito.when;
 
 import com.ata.workmanagement.common.enums.OrganizationType;
 import com.ata.workmanagement.common.enums.WorkRequestStatus;
+import com.ata.workmanagement.common.exception.BusinessException;
 import com.ata.workmanagement.common.exception.ResourceNotFoundException;
 import com.ata.workmanagement.entity.Organization;
 import com.ata.workmanagement.service.NotificationService;
@@ -24,6 +25,8 @@ import com.ata.workmanagement.repository.WorkRequestRevisionRepository;
 import com.ata.workmanagement.repository.WorkRequestStaffRepository;
 import com.ata.workmanagement.repository.WorkStatusHistoryRepository;
 import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.LocalDate;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -97,5 +100,70 @@ class WorkRequestServiceTest {
 		when(workRequestRepository.findById(4L)).thenReturn(Optional.of(workRequest));
 
 		assertThrows(ResourceNotFoundException.class, () -> service.get("customer@example.com", 4L));
+	}
+
+	@Test
+	void monthlyActualHoursSumEachRequestReceivedInTheMonth() {
+		WorkRequest inProgress = WorkRequest.builder().id(10L)
+				.inputDate(LocalDate.of(2026, 3, 5))
+				.quantity(1)
+				.actualWorkHours(new BigDecimal("12.5"))
+				.status(WorkRequestStatus.DTP_IN_PROGRESS)
+				.build();
+		WorkRequest completed = WorkRequest.builder().id(11L)
+				.inputDate(LocalDate.of(2026, 3, 20))
+				.quantity(1)
+				.actualWorkHours(new BigDecimal("5.5"))
+				.status(WorkRequestStatus.DTP_DELIVERED)
+				.build();
+		WorkRequest receivedEarlier = WorkRequest.builder().id(12L)
+				.inputDate(LocalDate.of(2026, 2, 28))
+				.companyInputDate(LocalDate.of(2026, 3, 10))
+				.quantity(1)
+				.actualWorkHours(new BigDecimal("100"))
+				.status(WorkRequestStatus.DTP_DELIVERED)
+				.build();
+		when(userRepository.findByEmailIgnoreCase("customer@example.com")).thenReturn(Optional.of(customer));
+		when(workRequestRepository.searchFiltered(any(), any(), any(), any(), any(), any(), any(), any()))
+				.thenReturn(java.util.List.of(inProgress, completed, receivedEarlier));
+
+		var result = service.statistics("customer@example.com", 2026, 3);
+
+		assertEquals(0, new BigDecimal("18").compareTo(result.actualTime()));
+		assertEquals(0, new BigDecimal("302").compareTo(result.difference()));
+	}
+
+	@Test
+	void adminCanUpdateOnlyTheDesiredDeliveryDate() {
+		User admin = User.builder().id(5L).email("admin@example.com")
+				.roles(Set.of(Role.builder().name("ADMIN").build())).build();
+		LocalDate newDate = LocalDate.of(2026, 4, 10);
+		Instant newDateTime = Instant.parse("2026-04-10T02:00:00Z");
+		when(userRepository.findByEmailIgnoreCase("admin@example.com")).thenReturn(Optional.of(admin));
+		when(workRequestRepository.findById(4L)).thenReturn(Optional.of(workRequest));
+		when(workRequestRepository.save(any(WorkRequest.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+		service.update("admin@example.com", 4L, new UpdateWorkRequestRequest(
+				null, null, null, null, null, null, null, "Deadline update",
+				null, null, null, null, null, null, null, null,
+				newDate, null, newDateTime, null));
+
+		assertEquals(newDate, workRequest.getDesiredDeliveryDate());
+		assertEquals(newDateTime, workRequest.getDesiredDeliveryDatetime());
+		assertEquals("Old title", workRequest.getTitle());
+	}
+
+	@Test
+	void adminCannotUpdateCustomerFieldsThroughGeneralUpdate() {
+		User admin = User.builder().id(5L).email("admin@example.com")
+				.roles(Set.of(Role.builder().name("ADMIN").build())).build();
+		when(userRepository.findByEmailIgnoreCase("admin@example.com")).thenReturn(Optional.of(admin));
+
+		assertThrows(BusinessException.class, () -> service.update("admin@example.com", 4L,
+				new UpdateWorkRequestRequest(
+						"Changed title", null, null, null, null, null, null, null,
+						null, null, null, null, null, null, null, null,
+						LocalDate.of(2026, 4, 10), null, Instant.parse("2026-04-10T02:00:00Z"), null)));
+		assertEquals("Old title", workRequest.getTitle());
 	}
 }

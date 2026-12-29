@@ -11,6 +11,7 @@ import com.ata.workmanagement.repository.RoleRepository;
 import com.ata.workmanagement.entity.StaffCategory;
 import com.ata.workmanagement.repository.StaffCategoryRepository;
 import com.ata.workmanagement.dto.CreateUserRequest;
+import com.ata.workmanagement.dto.ChangePasswordRequest;
 import com.ata.workmanagement.dto.UpdateUserRequest;
 import com.ata.workmanagement.dto.UserResponse;
 import com.ata.workmanagement.entity.User;
@@ -38,6 +39,21 @@ public class UserService {
 	private final StaffCategoryRepository staffCategoryRepository;
 	private final PasswordEncoder passwordEncoder;
 	private final UserMapper userMapper;
+
+	@Transactional
+	public void changePassword(String email, ChangePasswordRequest request) {
+		User user = userRepository.findByEmailIgnoreCase(email)
+				.or(() -> userRepository.findByUsernameIgnoreCase(email))
+				.orElseThrow(() -> new ResourceNotFoundException("User not found"));
+		if (!passwordEncoder.matches(request.currentPassword(), user.getPasswordHash())) {
+			throw new BusinessException("現在のパスワードが正しくありません");
+		}
+		if (passwordEncoder.matches(request.newPassword(), user.getPasswordHash())) {
+			throw new BusinessException("新しいパスワードは現在のパスワードと異なる必要があります");
+		}
+		user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
+		userRepository.save(user);
+	}
 
 	@Transactional(readOnly = true)
 	public List<UserResponse> list() {
@@ -121,6 +137,25 @@ public class UserService {
 			user.setStaffCategories(categories);
 		}
 		return userMapper.toResponse(userRepository.save(user));
+	}
+
+	@Transactional
+	public void softDelete(Long userId) {
+		User user = userRepository.findById(userId)
+				.orElseThrow(() -> new ResourceNotFoundException("User not found"));
+		boolean privileged = hasRole(user, "ADMIN");
+		if (privileged) {
+			long privilegedCount = userRepository.findAllByRoles_Name("ADMIN").stream()
+					.filter(candidate -> candidate.getDeletedAt() == null)
+					.count()
+					;
+			if (privilegedCount <= 1) {
+				throw new BusinessException("The final administrator cannot be deleted");
+			}
+		}
+		user.setDeletedAt(java.time.Instant.now());
+		user.setAccountStatus(AccountStatus.DELETED);
+		userRepository.save(user);
 	}
 
 	private Set<Role> resolveRoles(Set<String> names) {

@@ -1,7 +1,7 @@
 import { AlertCircle, LoaderCircle } from "lucide-react";
 import { getErrorMessage } from "@/lib/api/client";
 
-export function LoadingState({ label = "Đang tải" }: { label?: string }) {
+export function LoadingState({ label = "読み込み中" }: { label?: string }) {
   return <div className="flex items-center justify-center gap-2 py-12 text-sm text-muted"><LoaderCircle size={17} className="animate-spin" />{label}…</div>;
 }
 
@@ -10,7 +10,7 @@ export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () =>
     <div role="alert" className="flex flex-col items-center gap-3 px-5 py-10 text-center">
       <AlertCircle className="text-red-500" size={22} />
       <p className="max-w-lg text-sm text-slate-600">{getErrorMessage(error)}</p>
-      {onRetry && <button className="text-sm font-semibold text-brand-700 hover:underline" onClick={onRetry}>Thử lại</button>}
+      {onRetry && <button className="text-sm font-semibold text-brand-700 hover:underline" onClick={onRetry}>再試行</button>}
     </div>
   );
 }

@@ -68,8 +68,8 @@ public class WorkHourConfirmationService {
 		NotificationType notificationType = request.confirmationType() == ConfirmationType.INITIAL
 				? NotificationType.HOURS_CONFIRMED : NotificationType.HOURS_ADJUSTED;
 		notificationService.create(customer, workRequest, notificationType,
-				request.confirmationType() == ConfirmationType.INITIAL ? "Work hours confirmed" : "Work hours adjusted",
-				"Confirmed hours for request #" + requestId + ": " + request.hours());
+				request.confirmationType() == ConfirmationType.INITIAL ? "作業時間が確定しました" : "作業時間が調整されました",
+				"依頼番号 " + requestId + " の確定時間：" + request.hours());
 		return workHourConfirmationMapper.toResponse(confirmation);
 	}
 

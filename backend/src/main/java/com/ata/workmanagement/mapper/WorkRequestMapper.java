@@ -51,7 +51,7 @@ public interface WorkRequestMapper {
 		if (customer) return "CUSTOMER";
 		boolean company = user.getRoles().stream()
 				.map(com.ata.workmanagement.entity.Role::getName)
-				.anyMatch(role -> "COMPANY".equals(role) || "STAFF".equals(role) || "ADMIN".equals(role));
-		return company ? "COMPANY" : null;
+				.anyMatch(role -> "STAFF".equals(role) || "ADMIN".equals(role));
+		return company ? "STAFF" : null;
 	}
 }

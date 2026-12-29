@@ -16,9 +16,9 @@ export const workRequestsApi = {
   list: (params?: { status?: RequestStatus; search?: string; month?: number; year?: number; assigneeId?: number; projectName?: string }) =>
     getData<WorkRequest[]>("/work-requests", params),
   get: (id: number) => getData<WorkRequest>(`/work-requests/${id}`),
-  create: async (body: { title: string; description: string; deadline: string | null; deadlineDatetime?: string | null; requestCode?: string | null; department: string | null; deliveryFormat: FileFormat | null; note: string | null; quantity?: number | null }) =>
+  create: async (body: { title: string; description: string; deadline: string | null; deadlineDatetime?: string | null; requestCode?: string | null; department: string | null; deliveryFormat: FileFormat | null; note: string | null; inputDate?: string; projectManagementNumber?: string | null; businessDivisionName?: string | null; departmentContactPerson?: string | null; projectName?: string; workContent?: string; fileType?: FileFormat | null; desiredDeliveryDate?: string | null; remarks?: string | null; quantity?: number | null; estimatedHours?: number | null }) =>
     (await api.post<ApiResponse<WorkRequest>>("/work-requests", body)).data.data,
-  update: async (id: number, body: { title?: string; description?: string; deadline?: string | null; deadlineDatetime?: string | null; requestCode?: string; department?: string | null; deliveryFormat?: FileFormat | null; note?: string | null; quantity?: number | null; comment?: string }) =>
+  update: async (id: number, body: { title?: string; description?: string; deadline?: string | null; deadlineDatetime?: string | null; requestCode?: string; department?: string | null; deliveryFormat?: FileFormat | null; note?: string | null; inputDate?: string; projectManagementNumber?: string | null; businessDivisionName?: string | null; departmentContactPerson?: string | null; projectName?: string; workContent?: string; fileType?: FileFormat | null; desiredDeliveryDate?: string | null; remarks?: string | null; quantity?: number | null; comment?: string }) =>
     (await api.patch<ApiResponse<WorkRequest>>(`/work-requests/${id}`, body)).data.data,
   updateStatus: async (id: number, status: RequestStatus, comment?: string) =>
     (await api.patch<ApiResponse<WorkRequest>>(`/work-requests/${id}/status`, { status, comment })).data.data,

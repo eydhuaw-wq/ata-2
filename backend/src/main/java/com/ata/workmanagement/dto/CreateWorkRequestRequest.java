@@ -25,7 +25,7 @@ public record CreateWorkRequestRequest(@NotBlank @Size(max = 200) String title,
 		String remarks,
 		BigDecimal jpHours,
 		BigDecimal opHours,
-		BigDecimal estimatedHours,
+		@PositiveOrZero BigDecimal estimatedHours,
 		Instant deadlineDatetime,
 		@PositiveOrZero Integer quantity) {
 }

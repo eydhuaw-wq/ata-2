@@ -24,9 +24,12 @@ public class CustomUserDetailsService implements UserDetailsService {
 		User user = userRepository.findByUsernameIgnoreCase(username)
 				.orElseGet(() -> userRepository.findByEmailIgnoreCase(username).orElse(null));
 		if (user == null) throw new UsernameNotFoundException("Invalid username or password");
+		if (user.getOrganization() != null && !user.getOrganization().isActive()) {
+			throw new UsernameNotFoundException("Organization is inactive");
+		}
 		Long organizationId = user.getOrganization() == null ? null : user.getOrganization().getId();
 		List<String> roles = user.getRoles().stream().map(role -> role.getName()).toList();
-		return new CustomUserDetails(user.getId(), organizationId, user.getEmail(), user.getPasswordHash(),
+		return new CustomUserDetails(user.getId(), organizationId, user.getEmail(), user.getUsername(), user.getPasswordHash(),
 				user.getAccountStatus(), roles);
 	}
 }

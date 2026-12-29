@@ -20,6 +20,7 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import java.util.HashSet;
 import java.util.Set;
+import java.time.Instant;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
@@ -59,6 +60,9 @@ public class User extends AuditableEntity {
 	@Column(name = "account_status", nullable = false, length = 20)
 	@Builder.Default
 	private AccountStatus accountStatus = AccountStatus.ACTIVE;
+
+	@Column(name = "deleted_at")
+	private Instant deletedAt;
 
 	@ManyToMany(fetch = FetchType.LAZY)
 	@JoinTable(name = "user_roles", joinColumns = @JoinColumn(name = "user_id"),

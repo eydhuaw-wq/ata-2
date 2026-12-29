@@ -24,6 +24,6 @@ public class AuthService {
 				.map(authority -> authority.getAuthority().replaceFirst("^ROLE_", ""))
 				.toList();
 		String token = jwtService.generateToken(authentication.getName(), roles);
-		return new LoginResponse(token, "Bearer", jwtService.getExpirationSeconds());
+		return new LoginResponse(token, "Bearer", jwtService.getExpirationSeconds(), authentication.getName());
 	}
 }

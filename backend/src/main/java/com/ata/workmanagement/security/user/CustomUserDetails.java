@@ -12,15 +12,17 @@ public class CustomUserDetails implements UserDetails {
 	private final Long id;
 	private final Long organizationId;
 	private final String email;
+	private final String username;
 	private final String passwordHash;
 	private final AccountStatus accountStatus;
 	private final List<GrantedAuthority> authorities;
 
-	public CustomUserDetails(Long id, Long organizationId, String email, String passwordHash,
+	public CustomUserDetails(Long id, Long organizationId, String email, String username, String passwordHash,
 			AccountStatus accountStatus, List<String> roles) {
 		this.id = id;
 		this.organizationId = organizationId;
 		this.email = email;
+		this.username = username;
 		this.passwordHash = passwordHash;
 		this.accountStatus = accountStatus;
 		this.authorities = roles.stream()
@@ -49,7 +51,7 @@ public class CustomUserDetails implements UserDetails {
 
 	@Override
 	public String getUsername() {
-		return email;
+		return username;
 	}
 
 	@Override

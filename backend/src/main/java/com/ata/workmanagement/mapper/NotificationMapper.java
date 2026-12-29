@@ -19,7 +19,7 @@ public interface NotificationMapper {
 	default String senderRole(com.ata.workmanagement.entity.Notification notification) {
 		return switch (notification.getNotificationType()) {
 			case NEW_REQUEST, NEW_REVISION, COMMENTED -> "CUSTOMER";
-			default -> "COMPANY";
+			default -> "STAFF";
 		};
 	}
 }

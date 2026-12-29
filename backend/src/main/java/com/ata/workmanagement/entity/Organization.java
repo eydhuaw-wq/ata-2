@@ -32,6 +32,16 @@ public class Organization extends AuditableEntity {
 	@Column(nullable = false, length = 150)
 	private String name;
 
+	@Column(name = "company_code", unique = true, length = 40)
+	private String companyCode;
+
+	@Builder.Default
+	@Column(nullable = false)
+	private boolean active = true;
+
+	@Column(name = "deleted_at")
+	private java.time.Instant deletedAt;
+
 	@Enumerated(EnumType.STRING)
 	@Column(name = "organization_type", nullable = false, length = 20)
 	private OrganizationType organizationType;

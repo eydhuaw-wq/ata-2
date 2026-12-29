@@ -4,8 +4,16 @@ import { Suspense, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
-import { Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Clock3, Search, SlidersHorizontal, UserRound, Building2, X } from "lucide-react";
+import { Check, RotateCcw, Search } from "lucide-react";
 import { workRequestsApi } from "@/features/work-requests/work-requests.api";
+import {
+  buildWorkRequestActivityFeed,
+  sumWorkRequestActivityHours,
+} from "@/features/work-requests/work-request-activity";
+import {
+  displayWorkRequestStatus,
+  workRequestStatusLabels,
+} from "@/features/work-requests/work-request-status";
 import { staffApi } from "@/features/staff/staff.api";
 import { PageHeader } from "@/components/ui/page-header";
 import { Button } from "@/components/ui/button";
@@ -17,10 +25,12 @@ import {
   FormSelect,
   FormTextarea,
 } from "@/components/ui/form-field";
-import { formatDateTime, formatHistoryDateTime, formatHours, toDateInput, toDateTimeInput } from "@/lib/utils";
+import { formatDateTime, formatHours, getJapanDateInput, japanDateTimeToInstant, toDateInput, toDateTimeInput } from "@/lib/utils";
+import { getErrorMessage } from "@/lib/api/client";
 import type { RequestStatus, WorkRequest } from "@/types/api";
 import { useAuthStore } from "@/stores/auth-store";
 import { toast } from "sonner";
+import { AuthGate } from "@/components/auth/auth-gate";
 
 const statuses: RequestStatus[] = [
   "ATA_INPUT",
@@ -46,19 +56,6 @@ const formats = [
   "PNG",
   "OTHER",
 ] as const;
-const statusLabels: Record<RequestStatus, string> = {
-  ATA_INPUT: "入稿",
-  ATA_CORRECTING: "校正中",
-  ATA_INTERNAL_1: "内校１",
-  ATA_INTERNAL_2: "内校２",
-  ATA_INTERNAL_3: "内校３",
-  ATA_INTERNAL_4: "内校４",
-  ATA_COMPLETED: "完了",
-  DTP_RECEIVED_PENDING: "受注→未作業",
-  DTP_IN_PROGRESS: "作業中",
-  DTP_DELIVERED: "納品済",
-};
-
 const validDtpStatuses = (status: RequestStatus): RequestStatus[] => {
   if ([ "ATA_INPUT", "ATA_INTERNAL_1", "ATA_INTERNAL_2", "ATA_INTERNAL_3", "ATA_INTERNAL_4" ].includes(status)) {
     return ["DTP_RECEIVED_PENDING"];
@@ -70,25 +67,35 @@ const validDtpStatuses = (status: RequestStatus): RequestStatus[] => {
 
 export default function WorkRequestsPage() {
   return (
-    <Suspense fallback={<LoadingState label="Đang tải yêu cầu công việc" />}>
-      <WorkRequestsContent />
-    </Suspense>
+    <AuthGate roles={["STAFF", "CUSTOMER"]}>
+      <Suspense fallback={<LoadingState label="作業依頼を読み込み中" />}>
+        <WorkRequestsContent />
+      </Suspense>
+    </AuthGate>
   );
 }
 
 function WorkRequestsContent() {
   const searchParams = useSearchParams();
   const roles = useAuthStore((state) => state.roles);
-  const isCompany =
-    roles.includes("COMPANY") ||
-    roles.includes("ADMIN") ||
-    roles.includes("STAFF");
+  const accountIdentity = useAuthStore((state) => state.username);
+  const accountUsername = accountIdentity?.includes("@")
+    ? accountIdentity.slice(0, accountIdentity.indexOf("@"))
+    : accountIdentity;
+  const isAdmin = roles.includes("ADMIN");
+  const isCompany = roles.includes("STAFF");
   const isCustomer = roles.includes("CUSTOMER");
   const queryClient = useQueryClient();
   const [search, setSearch] = useState(searchParams.get("search") ?? "");
   const [status, setStatus] = useState<RequestStatus | "ALL">("ALL");
-  const [month, setMonth] = useState<number | "">("");
-  const [year, setYear] = useState<number | "">("");
+  const [month, setMonth] = useState<number | "">(() => {
+    const value = Number(searchParams.get("month"));
+    return value >= 1 && value <= 12 ? value : "";
+  });
+  const [year, setYear] = useState<number | "">(() => {
+    const value = Number(searchParams.get("year"));
+    return Number.isFinite(value) && value > 0 ? value : "";
+  });
   const [assigneeId, setAssigneeId] = useState<number | "">("");
   const [projectNameFilter, setProjectNameFilter] = useState("");
   const [page, setPage] = useState(1);
@@ -97,28 +104,28 @@ function WorkRequestsContent() {
     return value && Number.isFinite(Number(value)) ? Number(value) : null;
   });
   const [createMode, setCreateMode] = useState(isCustomer && !searchParams.get("selectedId"));
-  const [historyCollapsed, setHistoryCollapsed] = useState(
-    () => typeof window !== "undefined" && localStorage.getItem("work-request-history-collapsed") === "1",
-  );
-  const [statisticsCollapsed, setStatisticsCollapsed] = useState(false);
-  const [editorCollapsed, setEditorCollapsed] = useState(false);
-  const topPanelsCollapsed = editorCollapsed && statisticsCollapsed;
-  const toggleTopPanels = () => {
-    const next = !topPanelsCollapsed;
-    setEditorCollapsed(next);
-    setStatisticsCollapsed(next);
-  };
-
-  const toggleHistory = () => {
-    setHistoryCollapsed((collapsed) => {
-      const next = !collapsed;
-      localStorage.setItem("work-request-history-collapsed", next ? "1" : "0");
-      return next;
+  useEffect(() => {
+    const value = searchParams.get("selectedId");
+    const nextId = value && Number.isFinite(Number(value)) ? Number(value) : null;
+    queueMicrotask(() => {
+      setSelectedId((current) => current === nextId ? current : nextId);
+      if (nextId !== null) {
+        setCreateMode(false);
+      }
     });
-  };
+  }, [searchParams]);
+
+  useEffect(() => {
+    if (selectedId === null) return;
+    const timer = window.setTimeout(() => {
+      document.getElementById(`work-request-${selectedId}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }, 150);
+    return () => window.clearTimeout(timer);
+  }, [selectedId]);
 
   const [requestCode, setRequestCode] = useState("");
   const [formDepartment, setFormDepartment] = useState("");
+  const [departmentContactPerson, setDepartmentContactPerson] = useState(accountUsername ?? "");
   const [projectTitle, setProjectTitle] = useState("");
   const [projectDescription, setProjectDescription] = useState("");
   const [deliveryFormat, setDeliveryFormat] =
@@ -127,10 +134,6 @@ function WorkRequestsContent() {
   const [note, setNote] = useState("");
   const [revisionNote, setRevisionNote] = useState("");
   const [quantity, setQuantity] = useState("0");
-  const now = new Date();
-  const [statsYear, setStatsYear] = useState(now.getFullYear());
-  const [statsMonth, setStatsMonth] = useState<number | "">(now.getMonth() + 1);
-
   const [processingStatus, setProcessingStatus] = useState<RequestStatus | "">(
     "",
   );
@@ -141,6 +144,13 @@ function WorkRequestsContent() {
   const [jp, setJp] = useState("");
   const [op, setOp] = useState("");
   const [companyInputDate, setCompanyInputDate] = useState("");
+  const [processingValidationError, setProcessingValidationError] = useState("");
+
+  useEffect(() => {
+    if (isCustomer && accountUsername) {
+      setDepartmentContactPerson(accountUsername);
+    }
+  }, [accountUsername, isCustomer]);
 
   const query = useQuery({
     queryKey: ["work-requests", { status, search, month, year, assigneeId, projectNameFilter }],
@@ -179,20 +189,6 @@ function WorkRequestsContent() {
     queryFn: staffApi.list,
     enabled: isCompany,
   });
-  const statistics = useQuery({
-    queryKey: ["work-request-statistics", statsYear, statsMonth],
-    queryFn: () => workRequestsApi.statistics(statsYear, statsMonth === "" ? undefined : statsMonth),
-  });
-  const monthlyQuantityMutation = useMutation({
-    mutationFn: (quantity: number) =>
-      workRequestsApi.updateMonthlyQuantity(statsYear, statsMonth as number, quantity),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ["work-request-statistics"] });
-      toast.success("Đã lưu Quantity theo tháng");
-    },
-    onError: () => toast.error("Không thể lưu Quantity"),
-  });
-
   const filtered = useMemo(() => query.data ?? [], [query.data]);
   const selectedRequest = selected.data ?? null;
   const deliveredCount = useMemo(
@@ -223,13 +219,22 @@ function WorkRequestsContent() {
   useEffect(() => {
     if (!selectedRequest || createMode) return;
     queueMicrotask(() => {
-      setRequestCode(selectedRequest.requestCode ?? "");
+      setRequestCode(selectedRequest.projectManagementNumber ?? selectedRequest.requestCode ?? "");
       setQuantity(String(selectedRequest.quantity ?? 0));
-      setFormDepartment(selectedRequest.department ?? "");
+      setFormDepartment(selectedRequest.businessDivisionName ?? selectedRequest.department ?? "");
+      setDepartmentContactPerson(
+        isCustomer
+          ? accountUsername ?? selectedRequest.requestedByUsername ?? selectedRequest.departmentContactPerson ?? ""
+          : selectedRequest.departmentContactPerson ?? "",
+      );
       setProjectTitle(selectedRequest.title);
       setProjectDescription(selectedRequest.description);
       setDeliveryFormat(selectedRequest.deliveryFormat ?? "OTHER");
-      setDeadline(toDateInput(selectedRequest.deadline));
+      setDeadline(toDateTimeInput(
+        selectedRequest.desiredDeliveryDatetime ??
+        selectedRequest.desiredDeliveryDate ??
+        selectedRequest.deadline,
+      ));
       setNote(selectedRequest.note ?? "");
       setProcessingStatus(validDtpStatuses(selectedRequest.status)[0] ?? selectedRequest.status);
       setCustomerStatus(validAtaStatuses[0] ?? selectedRequest.status);
@@ -238,18 +243,17 @@ function WorkRequestsContent() {
       setJp(selectedRequest.jp ?? "");
       setOp(selectedRequest.op ?? "");
       setProcessingContent(selectedRequest.processingContent ?? "");
-      setCompanyInputDate(toDateInput(selectedRequest.companyInputDate));
+      setCompanyInputDate(getJapanDateInput());
     });
   }, [selectedRequest, createMode, validAtaStatuses]);
-  const pageSize = 9;
-  const rows = filtered.slice((page - 1) * pageSize, page * pageSize);
-  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const rows = filtered;
 
   const clearForm = () => {
     setSelectedId(null);
     setCreateMode(isCustomer);
     setRequestCode("");
     setFormDepartment("");
+    setDepartmentContactPerson(isCustomer ? accountUsername ?? "" : "");
     setProjectTitle("");
     setProjectDescription("");
     setDeliveryFormat("OTHER");
@@ -269,8 +273,13 @@ function WorkRequestsContent() {
   const selectRequest = (request: WorkRequest) => {
     setCreateMode(false);
     setSelectedId(request.id);
-    setRequestCode(request.requestCode ?? "");
-    setFormDepartment(request.department ?? "");
+    setRequestCode(request.projectManagementNumber ?? request.requestCode ?? "");
+    setFormDepartment(request.businessDivisionName ?? request.department ?? "");
+    setDepartmentContactPerson(
+      isCustomer
+        ? accountUsername ?? request.requestedByUsername ?? request.departmentContactPerson ?? ""
+        : request.departmentContactPerson ?? "",
+    );
     setProjectTitle(request.title);
     setProjectDescription(request.description);
     setDeliveryFormat(request.deliveryFormat ?? "OTHER");
@@ -293,7 +302,7 @@ function WorkRequestsContent() {
     setProcessingContent(request.processingContent ?? "");
     setJp(request.jp ?? "");
     setOp(request.op ?? "");
-    setCompanyInputDate(toDateInput(request.companyInputDate));
+    setCompanyInputDate(getJapanDateInput());
   };
 
   const beginCreateFromLatest = () => {
@@ -301,7 +310,8 @@ function WorkRequestsContent() {
     const latest = filtered[0];
     setCreateMode(true);
     setRequestCode("");
-    setFormDepartment(latest?.department ?? "");
+    setFormDepartment(latest?.businessDivisionName ?? latest?.department ?? "");
+    setDepartmentContactPerson(accountUsername ?? latest?.requestedByUsername ?? latest?.departmentContactPerson ?? "");
     setDeliveryFormat(latest?.deliveryFormat ?? "OTHER");
     setProjectTitle("");
     setProjectDescription("");
@@ -318,14 +328,23 @@ function WorkRequestsContent() {
             description: projectDescription.trim(),
             deadline: deadline || null,
             deadlineDatetime: deadline
-              ? new Date(deadline).toISOString()
+              ? japanDateTimeToInstant(deadline)
               : null,
-            requestCode: requestCode.trim() || undefined,
+            requestCode: selectedRequest?.requestCode ?? undefined,
             department: formDepartment.trim() || null,
             deliveryFormat,
             note: note.trim() || null,
+            inputDate: getJapanDateInput(),
+            projectManagementNumber: requestCode.trim() || null,
+            businessDivisionName: formDepartment.trim() || null,
+            departmentContactPerson: (accountUsername ?? departmentContactPerson.trim()) || null,
+            projectName: projectTitle.trim(),
+            workContent: projectDescription.trim(),
+            fileType: deliveryFormat,
+            desiredDeliveryDate: deadline ? deadline.slice(0, 10) : null,
+            remarks: note.trim() || null,
             quantity: quantity === "" ? 0 : Number(quantity),
-            comment: revisionNote.trim() || "Khách hàng cập nhật yêu cầu",
+            comment: revisionNote.trim() || "顧客が依頼を更新しました",
           });
         if (
           customerStatus &&
@@ -341,30 +360,59 @@ function WorkRequestsContent() {
             description: projectDescription.trim(),
             deadline: deadline || null,
             deadlineDatetime: deadline
-              ? new Date(deadline).toISOString()
+              ? japanDateTimeToInstant(deadline)
               : null,
             requestCode: requestCode.trim() || null,
             department: formDepartment.trim() || null,
             deliveryFormat,
             note: note.trim() || null,
+            inputDate: getJapanDateInput(),
+            projectManagementNumber: requestCode.trim() || null,
+            businessDivisionName: formDepartment.trim() || null,
+            departmentContactPerson: (accountUsername ?? departmentContactPerson.trim()) || null,
+            projectName: projectTitle.trim(),
+            workContent: projectDescription.trim(),
+            fileType: deliveryFormat,
+            desiredDeliveryDate: deadline ? deadline.slice(0, 10) : null,
+            remarks: note.trim() || null,
             quantity: quantity === "" ? 0 : Number(quantity),
+            estimatedHours: 0,
           });
     },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["work-requests"] });
       await queryClient.invalidateQueries({ queryKey: ["work-request"] });
-      await queryClient.invalidateQueries({ queryKey: ["work-request-statistics"] });
       await queryClient.invalidateQueries({
         queryKey: ["work-request", selectedId, "history"],
       });
       toast.success(
         selectedId !== null && !createMode
-          ? "Work Request updated successfully"
-          : "Work Request created successfully",
+          ? "作業依頼を更新しました"
+          : "作業依頼を登録しました",
       );
       clearForm();
     },
-    onError: () => toast.error("Please check your input"),
+    onError: () => toast.error("入力内容をご確認ください"),
+  });
+
+  const adminDeadlineMutation = useMutation({
+    mutationFn: () => workRequestsApi.update(selectedId!, {
+      desiredDeliveryDate: deadline ? deadline.slice(0, 10) : null,
+      deadlineDatetime: deadline ? japanDateTimeToInstant(deadline) : null,
+      comment: "管理者が納品希望日を変更しました",
+    }),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["work-requests"] });
+      await queryClient.invalidateQueries({ queryKey: ["work-request", selectedId] });
+      await queryClient.invalidateQueries({
+        queryKey: ["work-request", selectedId, "history"],
+      });
+      await queryClient.invalidateQueries({
+        queryKey: ["work-request", selectedId, "events"],
+      });
+      toast.success("納品希望日を更新しました");
+    },
+    onError: (error) => toast.error(getErrorMessage(error)),
   });
 
   const processingMutation = useMutation({
@@ -375,7 +423,7 @@ function WorkRequestsContent() {
         jp: jp || null,
         op: op || null,
         processingContent: processingContent || null,
-        companyInputDate: companyInputDate || null,
+        companyInputDate: getJapanDateInput(),
         status: processingStatus || selectedRequest!.status,
       }),
     onSuccess: async () => {
@@ -392,136 +440,23 @@ function WorkRequestsContent() {
       await queryClient.invalidateQueries({
         queryKey: ["work-request", selectedId, "history"],
       });
-      toast.success("Progress updated successfully");
+      toast.success("進捗を更新しました");
     },
-    onError: () => toast.error("You do not have permission"),
+    onError: (error) => {
+      const message = getErrorMessage(error);
+      setProcessingValidationError(message);
+      toast.error(message);
+    },
   });
 
-  const activityFeed = useMemo(() => {
-    if (!selectedId) return [];
-    const items = new Map<string, {
-      id: string;
-      actorName: string;
-      role: "CUSTOMER" | "COMPANY";
-      actionType: string;
-      time: string;
-      assignee: string;
-      jp: string | null;
-      op: string | null;
-      status: string | null;
-      estimated: number | null;
-      actual: number | null;
-    }>();
-
-    for (const item of history.data ?? []) {
-      if (!isCompany && item.actorRole === "CUSTOMER" &&
-          (item.actionType === "CREATE" || item.actionType === "UPDATE")) {
-        continue;
-      }
-      const changedFields = item.changedFields ?? {};
-      const jpChange = changedFields.jp && typeof changedFields.jp === "object"
-        ? (changedFields.jp as { new?: unknown }).new : null;
-      const opChange = changedFields.op && typeof changedFields.op === "object"
-        ? (changedFields.op as { new?: unknown }).new : null;
-      const statusChange =
-        (changedFields.progressStatus && typeof changedFields.progressStatus === "object"
-          ? (changedFields.progressStatus as { new?: unknown }).new : null) ??
-        (changedFields.status && typeof changedFields.status === "object"
-          ? (changedFields.status as { new?: unknown }).new : null) ??
-        item.progressStatus;
-      const estimatedChange =
-        changedFields.estimatedHours && typeof changedFields.estimatedHours === "object"
-          ? (changedFields.estimatedHours as { new?: unknown }).new
-          : null;
-      const actualChange =
-        (changedFields.actualWorkHours && typeof changedFields.actualWorkHours === "object"
-          ? (changedFields.actualWorkHours as { new?: unknown }).new : null) ??
-        (changedFields.confirmedHours && typeof changedFields.confirmedHours === "object"
-          ? (changedFields.confirmedHours as { new?: unknown }).new : null);
-      const estimatedNumber =
-        typeof estimatedChange === "number" ? estimatedChange :
-        typeof estimatedChange === "string" && estimatedChange.trim() ? Number(estimatedChange) :
-        item.estimatedHours;
-      const actualNumber =
-        typeof actualChange === "number" ? actualChange :
-        typeof actualChange === "string" && actualChange.trim() ? Number(actualChange) :
-        item.actualWorkHours;
-      items.set(`history-${item.id}`, {
-        id: `history-${item.id}`,
-        actorName: item.actorName ?? "Hệ thống",
-        role: item.actorRole,
-        actionType: item.actionType,
-        time: item.createdAt,
-        assignee: item.assigneeName ?? item.actorName ?? "Chưa phân công",
-        jp: jpChange == null ? null : String(jpChange),
-        op: opChange == null ? null : String(opChange),
-        status: statusChange == null ? null : String(statusChange),
-        estimated: estimatedNumber,
-        actual: actualNumber,
-      });
-    }
-
-    for (const event of events.data ?? []) {
-      if (!["CREATED", "REVISION_UPDATED", "PROCESSING_UPDATED", "ACCEPTED", "REVISION_REQUESTED"].includes(event.eventType)) continue;
-      const role = event.actorRole === "CUSTOMER" ? "CUSTOMER" : "COMPANY";
-      if (!isCompany && role === "CUSTOMER" &&
-          (event.eventType === "CREATED" || event.eventType === "REVISION_UPDATED")) {
-        continue;
-      }
-      const duplicate = Array.from(items.values()).some((item) =>
-        item.actorName === (event.actorName ?? "Hệ thống") &&
-        item.role === role &&
-        Math.abs(new Date(item.time).getTime() - new Date(event.createdAt).getTime()) < 2000,
-      );
-      if (duplicate) continue;
-      const payload = event.payload ?? {};
-      const nested = (value: unknown) => value && typeof value === "object" && "new" in value
-        ? (value as { new?: unknown }).new : value;
-      const changes =
-        payload.changes && typeof payload.changes === "object"
-          ? payload.changes as Record<string, unknown>
-          : {};
-      const estimated = nested(
-        payload.estimatedHoursTotal ??
-        payload.estimatedHours ??
-        changes.estimatedHours,
-      );
-      const actual = nested(
-        payload.confirmedHoursTotal ??
-        payload.confirmedHours ??
-        changes.confirmedHours ??
-        changes.actualWorkHours,
-      );
-      const jp = nested(payload.responsibleJp ?? payload.jp ?? changes.jp);
-      const op = nested(payload.responsibleOp ?? payload.op ?? changes.op);
-      const status = nested(
-        payload.statusAfter ??
-        payload.newStatus ??
-        changes.progressStatus ??
-        changes.status,
-      );
-      items.set(`event-${event.id}`, {
-        id: `event-${event.id}`,
-        actorName: event.actorName ?? "Hệ thống",
-        role,
-        actionType: event.eventType === "CREATED" ? "CREATE" :
-          event.eventType === "REVISION_UPDATED" ? "UPDATE" :
-          event.eventType === "PROCESSING_UPDATED" ? "PROCESS_UPDATE" : "STATUS_UPDATE",
-        time: event.createdAt,
-        assignee: event.actorName ?? "Chưa phân công",
-        jp: jp == null ? null : String(jp),
-        op: op == null ? null : String(op),
-        status: status == null ? null : String(status),
-        estimated: typeof estimated === "number" ? estimated :
-          typeof estimated === "string" && estimated.trim() ? Number(estimated) : null,
-        actual: typeof actual === "number" ? actual :
-          typeof actual === "string" && actual.trim() ? Number(actual) : null,
-      });
-    }
-
-    return Array.from(items.values()).sort((a, b) =>
-      new Date(b.time).getTime() - new Date(a.time).getTime());
-  }, [selectedId, history.data, events.data, isCompany]);
+  const activityFeed = useMemo(
+    () => buildWorkRequestActivityFeed(selectedId, history.data, events.data, isCompany),
+    [selectedId, history.data, events.data, isCompany],
+  );
+  const activityTotals = useMemo(
+    () => sumWorkRequestActivityHours(activityFeed),
+    [activityFeed],
+  );
 
   const clearFilters = () => {
     setSearch("");
@@ -536,207 +471,138 @@ function WorkRequestsContent() {
   return (
     <>
       <PageHeader
-        title={isCompany ? "Quản lý yêu cầu công việc" : "Yêu cầu công việc"}
-        description="Danh sách, nhập liệu và lịch sử trên cùng một trang."
+        title=""
+        description=""
       />
-      <div className="mb-3 flex justify-end">
-        <Button
-          variant="secondary"
-          size="sm"
-          className="mr-2"
-          onClick={toggleTopPanels}
-        >
-          {topPanelsCollapsed ? "Mở rộng Gửi yêu cầu & thống kê" : "Thu gọn Gửi yêu cầu & thống kê"}
-        </Button>
-        <Button
-          variant="secondary"
-          size="sm"
-          onClick={() => document.getElementById("work-request-table")?.scrollIntoView({ behavior: "smooth", block: "start" })}
-        >
-          ↓ Bảng Work Request
-        </Button>
-      </div>
-      <div className="mb-5 grid items-stretch gap-4 md:grid-cols-[7fr_3fr]">
-        <div id="work-request-editor-slot" className="min-w-0" />
-        <Card className="overflow-hidden shadow-sm">
-        <div className="flex items-start justify-between gap-2 border-b border-line px-4 py-3">
-          <div className="flex items-center gap-2">
-            <h2 className="pt-1 text-sm font-bold text-ink">統計情報</h2>
-            <span aria-hidden="true" className="grid size-7 place-items-center text-muted">
-              {statisticsCollapsed ? <ChevronDown size={16} /> : <ChevronUp size={16} />}
-            </span>
+      {(!isCompany || isAdmin) && (
+        <Card className="mb-5 overflow-hidden">
+          <div className="p-4">
+            <div id="work-request-editor-slot" className="min-w-0" />
           </div>
-          <div className={`grid grid-cols-2 gap-2 ${statisticsCollapsed ? "hidden" : ""}`}>
-            <FormSelect label="年" aria-label="Năm thống kê" value={String(statsYear)} onChange={(event) => setStatsYear(Number(event.target.value))}>
-              {[2023, 2024, 2025, 2026, 2027, 2028].map((year) => (
-                <option key={year} value={year}>{year}</option>
-              ))}
-            </FormSelect>
-            <FormSelect label="月" aria-label="Tháng thống kê" value={statsMonth === "" ? "" : String(statsMonth)} onChange={(event) => setStatsMonth(event.target.value ? Number(event.target.value) : "")}>
-              <option value="">全期間</option>
-              {Array.from({ length: 12 }, (_, i) => i + 1).map((month) => (
-                <option key={month} value={month}>{month}月</option>
-              ))}
-            </FormSelect>
-          </div>
-        </div>
-        {!statisticsCollapsed && statistics.isPending ? (
-          <p className="p-5 text-sm text-muted">Đang tải thống kê…</p>
-        ) : !statisticsCollapsed && statistics.isError ? (
-          <p className="p-5 text-sm text-red-600">Không thể tải thống kê.</p>
-        ) : !statisticsCollapsed ? (
-          <div className="space-y-3 p-4">
-            <div className="grid grid-cols-2 gap-3">
-              <div className="rounded-xl bg-blue-50 p-3">
-                <p className="text-xs font-semibold text-blue-700">数量</p>
-                <p className="mt-1 text-3xl font-bold text-blue-950">{statistics.data?.quantity ?? 0}</p>
-              </div>
-              <div className={`rounded-xl p-3 ${(statistics.data?.difference ?? 0) < 0 ? "bg-red-50" : "bg-emerald-50"}`}>
-                <p className={`text-xs font-semibold ${(statistics.data?.difference ?? 0) < 0 ? "text-red-700" : "text-emerald-700"}`}>残り時間</p>
-                <p className={`mt-1 text-3xl font-bold ${(statistics.data?.difference ?? 0) < 0 ? "text-red-700" : "text-emerald-800"}`}>
-                  {statistics.data?.difference ?? 0} <span className="text-sm">時間</span>
-                </p>
-                {(statistics.data?.difference ?? 0) < 0 && <p className="mt-1 text-xs font-semibold text-red-700">予定時間を超過</p>}
-              </div>
-            </div>
-            <div className="flex items-center justify-between rounded-xl border border-line px-3 py-2">
-              <span className="text-xs font-semibold text-muted">時間</span>
-              <span className="text-lg font-bold text-slate-800">{statistics.data?.standardTime ?? 0} 時間</span>
-            </div>
-            {isCustomer && statsMonth !== "" && (
-              <div className="rounded-xl border border-line p-3">
-                <p className="mb-2 text-xs font-semibold text-muted">数量の設定</p>
-                <div className="flex items-center justify-center">
-                  <button type="button" className="h-9 w-9 rounded-l-lg border border-line bg-white text-lg font-bold" disabled={monthlyQuantityMutation.isPending || (statistics.data?.quantity ?? 0) <= 0} onClick={() => monthlyQuantityMutation.mutate(Math.max(0, (statistics.data?.quantity ?? 0) - 1))}>−</button>
-                  <span className="grid h-9 min-w-16 place-items-center border-y border-line bg-white text-base font-bold">{statistics.data?.quantity ?? 0}</span>
-                  <button type="button" className="h-9 w-9 rounded-r-lg border border-line bg-white text-lg font-bold" disabled={monthlyQuantityMutation.isPending} onClick={() => monthlyQuantityMutation.mutate((statistics.data?.quantity ?? 0) + 1)}>+</button>
-                </div>
-              </div>
-            )}
-          </div>
-        ) : null}
         </Card>
-      </div>
-      <Card className="mb-5">
-        <div className="grid gap-3 p-4 md:grid-cols-2 xl:grid-cols-[minmax(180px,1fr)_220px_180px_180px_180px_auto]">
-          <label className="relative">
-            <Search
-              className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
-              size={16}
-            />
-            <input
-              className="h-10 w-full rounded-lg border border-line pl-9 pr-3 text-sm"
-              placeholder="Mã, tên dự án hoặc nội dung"
-              value={search}
+      )}
+      <Card className="work-request-filters mb-5">
+        <div className="grid gap-3 p-4 md:grid-cols-2 xl:grid-cols-[minmax(160px,1fr)_minmax(180px,1.2fr)_minmax(160px,1fr)_minmax(160px,1fr)_minmax(160px,1fr)_auto_auto] xl:items-center">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="shrink-0 text-xs font-semibold text-slate-600">入力日</span>
+            <select
+              aria-label="入力年"
+              className="h-8 min-w-0 flex-1 rounded-lg border border-line bg-white px-2 text-xs"
+              value={year === "" ? "" : String(year)}
               onChange={(event) => {
-                setSearch(event.target.value);
+                setYear(event.target.value ? Number(event.target.value) : "");
                 setPage(1);
               }}
-            />
-          </label>
-          <label className="relative">
-            <Search
-              className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
-              size={16}
-            />
-            <input
-              className="h-10 w-full rounded-lg border border-line pl-9 pr-3 text-sm"
-              placeholder="Tên dự án"
-              value={projectNameFilter}
+            >
+              <option value="">全期間</option>
+              {[2026, 2025, 2024, 2023].map((item) => (
+                <option key={item} value={item}>{item}年</option>
+              ))}
+            </select>
+            <select
+              aria-label="入力月"
+              className="h-8 min-w-0 flex-1 rounded-lg border border-line bg-white px-2 text-xs"
+              value={month === "" ? "" : String(month)}
               onChange={(event) => {
-                setProjectNameFilter(event.target.value);
+                setMonth(event.target.value ? Number(event.target.value) : "");
                 setPage(1);
               }}
-            />
+            >
+              <option value="">全月</option>
+              {Array.from({ length: 12 }, (_, i) => i + 1).map((item) => (
+                <option key={item} value={item}>{item}月</option>
+              ))}
+            </select>
+          </div>
+          <label className="flex min-w-0 items-center gap-2 text-xs font-semibold text-slate-600">
+            <span className="shrink-0">案件管理番号</span>
+            <span className="relative min-w-0 flex-1">
+              <Search
+                className="absolute left-2 top-1/2 -translate-y-1/2 text-slate-400"
+                size={14}
+              />
+              <input
+                className="h-8 w-full rounded-lg border border-line pl-7 pr-2 text-xs"
+                placeholder="案件管理番号"
+                value={search}
+                onChange={(event) => {
+                  setSearch(event.target.value);
+                  setPage(1);
+                }}
+              />
+            </span>
           </label>
           <FormSelect
-            label=""
-            aria-label="Người phụ trách"
+            className="min-w-0 text-xs [&>select]:h-8 [&>select]:px-2 [&>select]:py-1 [&>select]:text-xs"
+            label="部門担当者"
+            aria-label="部門担当者"
             value={assigneeId === "" ? "" : String(assigneeId)}
             onChange={(event) => {
               setAssigneeId(event.target.value ? Number(event.target.value) : "");
               setPage(1);
             }}
           >
-            <option value="">Tất cả người phụ trách</option>
+            <option value="">すべて</option>
             {staff.data?.map((item) => (
               <option key={item.id} value={item.id}>{item.fullName}</option>
             ))}
           </FormSelect>
+          <label className="flex min-w-0 items-center gap-2 text-xs font-semibold text-slate-600">
+            <span className="shrink-0">案件名</span>
+            <span className="relative min-w-0 flex-1">
+              <Search
+                className="absolute left-2 top-1/2 -translate-y-1/2 text-slate-400"
+                size={14}
+              />
+              <input
+                className="h-8 w-full rounded-lg border border-line pl-7 pr-2 text-xs"
+                placeholder="案件名"
+                value={projectNameFilter}
+                onChange={(event) => {
+                  setProjectNameFilter(event.target.value);
+                  setPage(1);
+                }}
+              />
+            </span>
+          </label>
           <FormSelect
-            label=""
-            aria-label="Trạng thái"
+            className="min-w-0 text-xs [&>select]:h-8 [&>select]:px-2 [&>select]:py-1 [&>select]:text-xs"
+            label="進捗状況"
+            aria-label="進捗状況"
             value={status}
             onChange={(event) => {
               setStatus(event.target.value as RequestStatus | "ALL");
               setPage(1);
             }}
           >
-            <option value="ALL">Tất cả trạng thái</option>
+            <option value="ALL">すべて</option>
             {statuses.map((item) => (
-              <option key={item} value={item}>
-                {statusLabels[item]}
-              </option>
-            ))}
-          </FormSelect>
-          <FormSelect
-            label=""
-            aria-label="Tháng"
-            value={month === "" ? "" : String(month)}
-            onChange={(event) => {
-              setMonth(event.target.value ? Number(event.target.value) : "");
-              setPage(1);
-            }}
-          >
-            <option value="">Tất cả tháng</option>
-            {Array.from({ length: 12 }, (_, i) => i + 1).map((item) => (
-              <option key={item} value={item}>
-                Tháng {item}
-              </option>
-            ))}
-          </FormSelect>
-          <FormSelect
-            label=""
-            aria-label="Năm"
-            value={year === "" ? "" : String(year)}
-            onChange={(event) => {
-              setYear(event.target.value ? Number(event.target.value) : "");
-              setPage(1);
-            }}
-          >
-            <option value="">Tất cả năm</option>
-            {[2026, 2025, 2024, 2023].map((item) => (
-              <option key={item} value={item}>
-                {item}
-              </option>
+              <option key={item} value={item}>{workRequestStatusLabels[item]}</option>
             ))}
           </FormSelect>
           <Button
             variant="secondary"
-            className="self-end"
+            className="h-10 shrink-0 gap-2"
+            onClick={() => { setPage(1); void query.refetch(); }}
+          >
+            <Search size={16} />
+            検索
+          </Button>
+          <Button
+            variant="secondary"
+            className="h-10 shrink-0 gap-2"
             onClick={clearFilters}
           >
-            Xóa bộ lọc
+            <RotateCcw size={16} />
+            リセット
           </Button>
         </div>
       </Card>
 
       <div id="work-request-table" className="scroll-mt-4">
       <Card className="mb-5">
-        <div className="flex items-center justify-between border-b border-line px-5 py-3">
-          <p className="flex items-center gap-2 text-xs font-medium text-muted">
-            <SlidersHorizontal size={14} />
-            {filtered.length} yêu cầu
-          </p>
-          {selectedId !== null && (
-            <Button variant="ghost" size="sm" onClick={clearForm}>
-              <X size={14} />
-              Bỏ chọn
-            </Button>
-          )}
-        </div>
         {query.isPending ? (
-          <LoadingState label="Đang tải danh sách" />
+          <LoadingState label="一覧を読み込み中" />
         ) : query.isError ? (
           <ErrorState
             error={query.error}
@@ -744,36 +610,37 @@ function WorkRequestsContent() {
           />
         ) : (
           <>
-            <div className="table-wrap">
-              <table>
+            <div className="work-request-table-wrap table-wrap">
+              <table className="work-request-table">
                 <thead>
                   <tr>
-                    <th>STT</th>                 
-                    <th>Ngày gửi</th>
-                    <th>Số quản lý dự án</th>
-                    <th>Bộ phận</th>
-                    <th>Người phụ trách</th>
-                    <th>Tên dự án</th>
-                    <th>Nội dung công việc</th>
-                    <th>File</th>
-                    <th>Ngày bàn giao</th>
-                    <th>Ghi chú</th>
-                    <th>Tiến độ</th>
-                    <th>Ngày nhập Company</th>
+                    <th>番号</th>
+                    <th>依頼日</th>
+                    <th>案件管理番号</th>
+                    <th>部署</th>
+                    <th>担当者</th>
+                    <th>案件名</th>
+                    <th>作業内容</th>
+                    <th>ファイル</th>
+                    <th>納品予定日</th>
+                    <th>備考</th>
+                    <th>進捗状況</th>
+                    <th>会社入力日</th>
                     <th>JP</th>
                     <th>OP</th>
-                    <th>Giờ dự kiến</th>
-                    <th>Giờ thực tế</th>
+                    <th>予定時間</th>
+                    <th>実績時間</th>
                   </tr>
                 </thead>
                 <tbody>
                   {rows.map((request, index) => (
                     <tr
                       key={request.id}
+                      id={`work-request-${request.id}`}
                       onClick={() => selectRequest(request)}
-                      className={`cursor-pointer ${selectedId === request.id ? "bg-blue-50 outline outline-1 outline-blue-200" : ""}`}
+                      className={`cursor-pointer ${selectedId === request.id ? "work-request-row-selected" : ""}`}
                     >
-                      <td>{(page - 1) * pageSize + index + 1}</td>
+                      <td>{index + 1}</td>
                       <td>
                         {formatDateTime(
                           request.createdAt ?? request.enteredAt,
@@ -793,7 +660,7 @@ function WorkRequestsContent() {
                       <td>{request.projectName ?? request.title}</td>
                       <td>
                         <p
-                          className="max-w-[360px] truncate"
+                          className="whitespace-normal break-words leading-[1.65]"
                           title={request.workContent ?? request.description}
                         >
                           {request.workContent ?? request.description}
@@ -811,7 +678,7 @@ function WorkRequestsContent() {
                       </td>
                       <td>
                         <p
-                          className="max-w-[220px] truncate"
+                          className="whitespace-normal break-words leading-[1.65]"
                           title={request.remarks ?? undefined}
                         >
                           {request.remarks ?? "—"}
@@ -841,216 +708,156 @@ function WorkRequestsContent() {
             </div>
             {!rows.length && (
               <EmptyState
-                title="Không có yêu cầu phù hợp"
-                description="Thay đổi bộ lọc hoặc tạo yêu cầu mới."
+                title="該当する作業依頼がありません"
+                description="検索条件を変更するか、新しい依頼を登録してください。"
               />
             )}
-            <div className="flex items-center justify-between border-t border-line px-5 py-3">
-              <p className="text-xs text-muted">
-                Trang {page}/{totalPages}
-              </p>
-              <div className="flex gap-2">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={page <= 1}
-                  onClick={() => setPage((value) => value - 1)}
-                >
-                  Trước
-                </Button>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={page >= totalPages}
-                  onClick={() => setPage((value) => value + 1)}
-                >
-                  Sau
-                </Button>
-              </div>
-            </div>
           </>
         )}
       </Card>
       </div>
 
-      {typeof document !== "undefined" &&
+      {(!isCompany || isAdmin) &&
+        typeof document !== "undefined" &&
         document.getElementById("work-request-editor-slot") &&
         createPortal(
-        <Card>
-          <div className="flex items-start justify-between gap-2 border-b border-line px-4 py-2">
-            <div>
-              <p className="text-sm font-bold">
-                {isCompany
-                  ? "Cập nhật xử lý"
-                  : createMode
-                    ? "Gửi yêu cầu"
-                    : "Cập nhật yêu cầu"}
-              </p>
-              {!editorCollapsed && (
-                <p className="mt-1 text-xs text-muted">
-                  {isCompany
-                    ? "Các trường được phân quyền công ty xử lý."
-                    : createMode
-                      ? "Nhập thông tin Work Request mới."
-                      : "Chỉnh sửa yêu cầu đang được chọn."}
-                </p>
-              )}
-            </div>
-            <span aria-hidden="true" className="grid size-8 place-items-center text-muted">
-              {editorCollapsed ? <ChevronDown size={16} /> : <ChevronUp size={16} />}
-            </span>
-          </div>
-          {!editorCollapsed && (
+        <Card>       
           <div
             className="p-3"
             onClick={(event) => {
-              if (event.target === event.currentTarget) beginCreateFromLatest();
+              if (!isAdmin && event.target === event.currentTarget) beginCreateFromLatest();
             }}
           >
-            {isCompany ? (
-              selectedId !== null && selectedRequest ? (
-                <>
-                  {selected.isError ? (
-                    <ErrorState
-                      error={selected.error}
-                      onRetry={() => void selected.refetch()}
-                    />
-                  ) : (
-                    <>
-                      <div className="grid gap-4 md:grid-cols-2">
-                        <FormSelect
-                          label="Trạng thái"
-                          value={processingStatus}
-                          onChange={(event) =>
-                            setProcessingStatus(
-                              event.target.value as RequestStatus,
-                            )
-                          }
-                        >
-                          {validDtpStatuses(selectedRequest.status).length === 0 && (
-                            <option value={selectedRequest.status}>Chờ bên ATA cập nhật</option>
-                          )}
-                          {validDtpStatuses(selectedRequest.status).map((item) => (
-                            <option key={item} value={item}>
-                              {statusLabels[item]}
-                            </option>
-                          ))}
-                        </FormSelect>
-                        <FormInput
-                          label="Giờ dự kiến"
-                          type="number"
-                          min="0"
-                          step="0.01"
-                          value={estimatedHours}
-                          onChange={(event) =>
-                            setEstimatedHours(event.target.value)
-                          }
-                        />
-                        <FormInput
-                          label="Giờ thực tế"
-                          type="number"
-                          min="0"
-                          step="0.01"
-                          value={actualHours}
-                          onChange={(event) =>
-                            setActualHours(event.target.value)
-                          }
-                        />
-                        <FormSelect
-                          label="JP"
-                          value={jp}
-                          onChange={(event) => setJp(event.target.value)}
-                        >
-                          <option value="">Chọn nhân viên JP</option>
-                          {staff.data?.map((item) => (
-                            <option key={item.id} value={item.fullName}>
-                              {item.fullName}
-                            </option>
-                          ))}
-                        </FormSelect>
-                        <FormSelect
-                          label="OP"
-                          value={op}
-                          onChange={(event) => setOp(event.target.value)}
-                        >
-                          <option value="">Chọn nhân viên OP</option>
-                          {staff.data?.map((item) => (
-                            <option key={item.id} value={item.fullName}>
-                              {item.fullName}
-                            </option>
-                          ))}
-                        </FormSelect>
-                        <FormInput
-                          label="Ngày nhập Company"
-                          type="date"
-                          value={companyInputDate}
-                          onChange={(event) =>
-                            setCompanyInputDate(event.target.value)
-                          }
-                        />
-                        <FormTextarea
-                          className="md:col-span-2"
-                          label="Nội dung xử lý"
-                          value={processingContent}
-                          onChange={(event) =>
-                            setProcessingContent(event.target.value)
-                          }
-                        />
-                      </div>
-                      {processingMutation.isError && (
-                        <p role="alert" className="mt-4 text-sm text-red-700">
-                          Không thể cập nhật yêu cầu.
-                        </p>
-                      )}
-                      <div className="mt-4 flex justify-end border-t border-line pt-4">
-                        <Button
-                          disabled={processingMutation.isPending}
-                          onClick={() => processingMutation.mutate()}
-                        >
-                          <Check size={15} />
-                          {processingMutation.isPending
-                            ? "Đang cập nhật…"
-                            : "Cập nhật"}
-                        </Button>
-                      </div>
-                    </>
+            {isAdmin ? (
+              selected.isError ? (
+                <ErrorState
+                  error={selected.error}
+                  onRetry={() => void selected.refetch()}
+                />
+              ) : selectedId !== null && selectedRequest ? (
+                <div className="grid grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-4">
+                  <FormInput
+                    className="xl:col-start-1 xl:row-start-1"
+                    label="入力日"
+                    value={formatDateTime(selectedRequest.inputDate ?? selectedRequest.enteredAt ?? selectedRequest.createdAt)}
+                    disabled
+                  />
+                  <FormInput
+                    className="xl:col-start-2 xl:row-start-1"
+                    label="部門担当者"
+                    value={departmentContactPerson}
+                    disabled
+                  />
+                  <FormSelect
+                    className="xl:col-start-3 xl:row-start-1"
+                    label="納品ファイル形式"
+                    value={deliveryFormat}
+                    disabled
+                  >
+                    {formats.map((item) => (
+                      <option key={item} value={item}>{item}</option>
+                    ))}
+                  </FormSelect>
+                  <FormTextarea
+                    className="compact-textarea xl:col-start-4 xl:row-start-1"
+                    label="備考欄"
+                    value={note}
+                    disabled
+                  />
+                  <FormInput
+                    className="xl:col-start-1 xl:row-start-2"
+                    label="案件管理番号"
+                    value={requestCode}
+                    disabled
+                  />
+                  <FormInput
+                    className="xl:col-start-2 xl:row-start-2"
+                    label="案件名"
+                    value={projectTitle}
+                    disabled
+                  />
+                  <FormInput
+                    className="xl:col-start-3 xl:row-start-2"
+                    label="納品希望日"
+                    type="datetime-local"
+                    required
+                    value={deadline}
+                    onChange={(event) => setDeadline(event.target.value)}
+                  />
+                  <FormTextarea
+                    className="compact-textarea xl:col-start-2 xl:row-start-3"
+                    label="業務内容"
+                    value={projectDescription}
+                    disabled
+                    rows={1}
+                  />
+                  <FormInput
+                    className="xl:col-start-1 xl:row-start-3"
+                    label="事業部名"
+                    value={formDepartment}
+                    disabled
+                  />
+                  <FormInput
+                    className="xl:col-start-3 xl:row-start-3"
+                    label="進捗状況"
+                    value={displayWorkRequestStatus(selectedRequest.progressStatus ?? selectedRequest.status)}
+                    disabled
+                  />
+                  <div className="flex items-center justify-self-end gap-2 xl:col-start-4 xl:row-start-3">
+                    <Button variant="secondary" onClick={clearForm}>
+                      キャンセル
+                    </Button>
+                    <Button
+                      disabled={adminDeadlineMutation.isPending || !deadline}
+                      onClick={() => adminDeadlineMutation.mutate()}
+                    >
+                      {adminDeadlineMutation.isPending ? "更新中..." : "更新"}
+                    </Button>
+                  </div>
+                  {adminDeadlineMutation.isError && (
+                    <p role="alert" className="text-sm text-red-700 xl:col-span-4">
+                      {getErrorMessage(adminDeadlineMutation.error)}
+                    </p>
                   )}
-                </>
+                </div>
               ) : (
                 <EmptyState
-                  title="Chưa chọn Work Request"
-                  description="Chọn một dòng trong bảng để cập nhật xử lý."
+                  title="作業依頼が選択されていません"
+                  description="一覧から納品希望日を変更する行を選択してください。"
                 />
               )
             ) : (
-              <>
+            <>
                 {customerMutation.isError && (
                   <p role="alert" className="mb-4 text-sm text-red-700">
-                    Không thể lưu yêu cầu.
+                    作業依頼を保存できませんでした。
                   </p>
                 )}
-                <div className="grid grid-cols-2 gap-2 lg:grid-cols-3">
+                <div className="grid grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-4">
                   <FormInput
-                    label="Mã yêu cầu"
-                    required={createMode}
-                    disabled={!createMode}
-                    placeholder={createMode ? "Nhập mã yêu cầu" : undefined}
-                    value={requestCode}
-                    onChange={(event) => setRequestCode(event.target.value)}
+                    className="xl:col-start-1 xl:row-start-1"
+                    label="入力日"
+                    type="date"
+                    value={
+                      createMode
+                        ? getJapanDateInput()
+                        : toDateInput(
+                            selectedRequest?.inputDate ??
+                              selectedRequest?.enteredAt ??
+                              selectedRequest?.createdAt,
+                          )
+                    }
+                    readOnly
                   />
                   <FormInput
-                    label="Bộ phận"
-                    value={formDepartment}
-                    onChange={(event) => setFormDepartment(event.target.value)}
-                  />
-                  <FormInput
-                    label="Tên dự án"
-                    required
-                    value={projectTitle}
-                    onChange={(event) => setProjectTitle(event.target.value)}
+                    className="xl:col-start-2 xl:row-start-1"
+                    label="部門担当者"
+                    value={departmentContactPerson}
+                    readOnly
                   />
                   <FormSelect
-                    label="Định dạng bàn giao"
+                    className="xl:col-start-3 xl:row-start-1"
+                    label="納品ファイル形式"
                     value={deliveryFormat}
                     onChange={(event) =>
                       setDeliveryFormat(
@@ -1062,132 +869,261 @@ function WorkRequestsContent() {
                       <option key={item}>{item}</option>
                     ))}
                   </FormSelect>
-                  <FormInput
-                    label="Ngày gửi"
-                    type="date"
-                    value={
-                      createMode
-                        ? toDateInput(new Date().toISOString())
-                        : toDateInput(
-                            selectedRequest?.enteredAt ??
-                              selectedRequest?.createdAt,
-                          )
-                    }
-                    readOnly
+                  <FormTextarea
+                    className="compact-textarea xl:col-start-4 xl:row-start-1"
+                    label="備考欄"
+                    rows={1}
+                    value={note}
+                    onChange={(event) => setNote(event.target.value)}
                   />
                   <FormInput
-                    label="Ngày bàn giao"
+                    className="xl:col-start-1 xl:row-start-2"
+                    label="案件管理番号"
+                    disabled={!createMode}
+                    placeholder={createMode ? "案件管理番号を入力" : undefined}
+                    value={requestCode}
+                    onChange={(event) => setRequestCode(event.target.value)}
+                  />
+                  <FormInput
+                    className="xl:col-start-2 xl:row-start-2"
+                    label="案件名"
+                    required
+                    value={projectTitle}
+                    onChange={(event) => setProjectTitle(event.target.value)}
+                  />
+                  <FormInput
+                    className="xl:col-start-3 xl:row-start-2"
+                    label="納品希望日"
                     type="datetime-local"
                     value={deadline}
                     onChange={(event) => setDeadline(event.target.value)}
                   />
-                  <div className="grid grid-cols-1 gap-2 lg:col-span-3 lg:grid-cols-2">
                   <FormTextarea
-                    label="Nội dung công việc"
+                    className="compact-textarea xl:col-start-2 xl:row-start-3"
+                    label="業務内容"
                     required
+                    rows={1}
                     value={projectDescription}
-                    onChange={(event) =>
-                      setProjectDescription(event.target.value)
-                    }
+                    onChange={(event) => setProjectDescription(event.target.value)}
                   />
-                  <FormTextarea
-                    label="Ghi chú"
-                    value={note}
-                    onChange={(event) => setNote(event.target.value)}
+                  <FormInput
+                    className="xl:col-start-1 xl:row-start-3"
+                    label="事業部名"
+                    value={formDepartment}
+                    onChange={(event) => setFormDepartment(event.target.value)}
                   />
+                  {!createMode && validAtaStatuses.length > 0 ? (
+                    <FormSelect
+                      className="min-w-0 xl:col-start-3 xl:row-start-3"
+                      label="進捗状況"
+                      value={customerStatus}
+                      onChange={(event) =>
+                        setCustomerStatus(event.target.value as RequestStatus)
+                      }
+                    >
+                      {validAtaStatuses.map((item) => (
+                        <option key={item} value={item}>
+                          {workRequestStatusLabels[item]}
+                        </option>
+                      ))}
+                    </FormSelect>
+                  ) : (
+                    <FormInput
+                      className="xl:col-start-3 xl:row-start-3"
+                      label="進捗状況"
+                      value={displayWorkRequestStatus(createMode ? "ATA_INPUT" : selectedRequest?.status)}
+                      readOnly
+                    />
+                  )}
+                  <div className="flex items-center justify-self-end gap-2 xl:col-start-4 xl:row-start-3">
+                    {!createMode && (
+                      <Button variant="secondary" onClick={clearForm}>
+                        キャンセル
+                      </Button>
+                    )}
+                    {selectedId !== null && createMode && (
+                      <Button variant="secondary" onClick={clearForm}>
+                        キャンセル
+                      </Button>
+                    )}
+                    <Button
+                      disabled={
+                        (createMode &&
+                          (!requestCode.trim() ||
+                            !projectTitle.trim() ||
+                            !projectDescription.trim())) ||
+                        (!createMode &&
+                          (!projectTitle.trim() || !projectDescription.trim())) ||
+                        customerMutation.isPending
+                      }
+                      onClick={() => customerMutation.mutate()}
+                    >
+                      {customerMutation.isPending
+                        ? createMode
+                          ? "送信中..."
+                          : "更新中..."
+                        : createMode
+                          ? "依頼を送信"
+                          : "更新"}
+                    </Button>
                   </div>
                 </div>
-               
-                <div className="mt-4 flex flex-wrap items-end justify-end gap-2 border-t border-line pt-4">
-                  {selectedId !== null && createMode && (
-                    <Button variant="secondary" onClick={clearForm}>
-                      Hủy
-                    </Button>
-                  )}
-                  {!createMode && validAtaStatuses.length > 0 && (
-                    <div className="mr-auto min-w-64">
-                      <FormSelect
-                        label="Trạng thái workflow ATA"
-                        value={customerStatus}
-                        onChange={(event) =>
-                          setCustomerStatus(event.target.value as RequestStatus)
-                        }
-                      >
-                        {validAtaStatuses.map((item) => (
-                          <option key={item} value={item}>
-                            {statusLabels[item]}
-                          </option>
-                        ))}
-                      </FormSelect>
-                    </div>
-                  )}
-                  <Button
-                    disabled={
-                      (createMode &&
-                        (!requestCode.trim() ||
-                          !projectTitle.trim() ||
-                          !projectDescription.trim())) ||
-                      (!createMode &&
-                        (!projectTitle.trim() || !projectDescription.trim())) ||
-                      customerMutation.isPending
-                    }
-                    onClick={() => customerMutation.mutate()}
-                  >
-                    {customerMutation.isPending
-                      ? createMode
-                        ? "Đang gửi…"
-                        : "Đang cập nhật…"
-                      : createMode
-                        ? "Gửi yêu cầu"
-                        : "Cập nhật"}
-                  </Button>
-                </div>
               </>
-            )}
+              )}
           </div>
-          )}
         </Card>,
         document.getElementById("work-request-editor-slot")!,
         )}
 
-      <div className={`grid items-start gap-5 ${historyCollapsed ? "lg:grid-cols-[minmax(0,56px)] lg:justify-end" : "lg:grid-cols-1"}`}>
-        {historyCollapsed ? (
-          <Card className="flex min-h-32 items-center justify-center p-2">
-            <button
-              type="button"
-              aria-label="Mở rộng lịch sử cập nhật"
-              className="grid size-10 place-items-center rounded-lg hover:bg-slate-100"
-              onClick={toggleHistory}
-            >
-              <ChevronRight size={18} />
-            </button>
-          </Card>
-        ) : (
-        <Card>
-          <div className="flex items-start justify-between border-b border-line px-5 py-4">
-            <div>
-              <p className="text-sm font-bold">Lịch sử cập nhật</p>
-              <p className="mt-1 text-xs text-muted">
-                Toàn bộ hoạt động của Customer và Company theo thời gian
-              </p>
+      {selectedId !== null && (
+      <div className={`grid min-w-0 items-start gap-5 pb-24 ${isCompany ? "lg:grid-cols-[40fr_60fr]" : "lg:ml-auto lg:w-[70%] lg:grid-cols-1"}`}>
+        {isCompany && (
+          <Card className="min-w-0">
+            <div className="p-4">
+              {selected.isError ? (
+                <ErrorState
+                  error={selected.error}
+                  onRetry={() => void selected.refetch()}
+                />
+              ) : selectedRequest ? (
+                <>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <FormInput
+                      label="入力日"
+                      type="date"
+                      value={companyInputDate || getJapanDateInput()}
+                      readOnly
+                    />
+                    <FormInput
+                      label="推定時間"
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      required
+                      value={estimatedHours}
+                      onChange={(event) => {
+                        setEstimatedHours(event.target.value);
+                        setProcessingValidationError("");
+                      }}
+                    />
+                    <FormSelect
+                      label="JP"
+                      required
+                      value={jp}
+                      onChange={(event) => {
+                        setJp(event.target.value);
+                        setProcessingValidationError("");
+                      }}
+                    >
+                      <option value="">JP担当者を選択</option>
+                      {staff.isPending && <option disabled>読み込み中...</option>}
+                      {staff.isError && <option disabled>担当者を読み込めません</option>}
+                      {staff.data?.filter((item) =>
+                        item.staffCategoryCodes.includes("JAPANESE")
+                      ).map((item) => (
+                        <option key={item.id} value={item.fullName}>
+                          {item.fullName}
+                        </option>
+                      ))}
+                    </FormSelect>
+                    <FormInput
+                      label="実際の作業時間"
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={actualHours}
+                      onChange={(event) => setActualHours(event.target.value)}
+                    />
+                    <FormSelect
+                      label="OP"
+                      required
+                      value={op}
+                      onChange={(event) => {
+                        setOp(event.target.value);
+                        setProcessingValidationError("");
+                      }}
+                    >
+                      <option value="">OP担当者を選択</option>
+                      {staff.isPending && <option disabled>読み込み中...</option>}
+                      {staff.isError && <option disabled>担当者を読み込めません</option>}
+                      {staff.data?.filter((item) =>
+                        item.staffCategoryCodes.includes("TECHNICAL")
+                      ).map((item) => (
+                        <option key={item.id} value={item.fullName}>
+                          {item.fullName}
+                        </option>
+                      ))}
+                    </FormSelect>
+                    <FormTextarea
+                      className="compact-textarea"
+                      label="業務内容"
+                      rows={1}
+                      value={processingContent}
+                      onChange={(event) => setProcessingContent(event.target.value)}
+                    />
+                    <FormSelect
+                      label="進捗状況"
+                      value={processingStatus}
+                      onChange={(event) =>
+                        setProcessingStatus(event.target.value as RequestStatus)
+                      }
+                    >
+                      {validDtpStatuses(selectedRequest.status).length === 0 && (
+                        <option value={selectedRequest.status}>ATA側の更新待ち</option>
+                      )}
+                      {validDtpStatuses(selectedRequest.status).map((item) => (
+                        <option key={item} value={item}>
+                          {workRequestStatusLabels[item]}
+                        </option>
+                      ))}
+                    </FormSelect>
+                    <div className="flex items-center justify-end gap-2">
+                      <Button variant="secondary" onClick={clearForm}>
+                        キャンセル
+                      </Button>
+                      <Button
+                        disabled={
+                          processingMutation.isPending ||
+                          selectedRequest.status === "DTP_DELIVERED"
+                        }
+                        onClick={() => {
+                          if (!jp.trim() || !op.trim() || estimatedHours.trim() === "") {
+                            setProcessingValidationError("JP、OP、推定時間を入力してください");
+                            return;
+                          }
+                          setProcessingValidationError("");
+                          processingMutation.mutate();
+                        }}
+                      >
+                        <Check size={15} />
+                        {processingMutation.isPending ? "更新中..." : "更新"}
+                      </Button>
+                    </div>
+                  </div>
+                  {(processingMutation.isError || processingValidationError) && (
+                    <p role="alert" className="mt-4 text-sm text-red-700">
+                      {processingValidationError || "作業依頼を更新できませんでした。"}
+                    </p>
+                  )}
+                </>
+              ) : (
+                <EmptyState
+                  title="作業依頼が選択されていません"
+                  description="一覧から更新する行を選択してください。"
+                />
+              )}
             </div>
-            <button
-              type="button"
-              aria-label="Thu gọn lịch sử cập nhật"
-              className="grid size-8 shrink-0 place-items-center rounded-md text-muted hover:bg-slate-100"
-              onClick={toggleHistory}
-            >
-              <ChevronLeft size={18} />
-            </button>
-          </div>
-          <div className="max-h-[520px] overflow-y-auto p-5">
+          </Card>
+        )}
+        <Card className="min-w-0">
+          <div className="max-h-[520px] pb-4">
             {selectedId === null ? (
               <EmptyState
-                title="Chưa có yêu cầu được chọn"
-                description="Lịch sử sẽ hiển thị sau khi chọn một dòng."
+                title="作業依頼が選択されていません"
+                description="一覧から行を選択すると更新履歴が表示されます。"
               />
             ) : history.isPending || events.isPending ? (
-              <LoadingState label="Đang tải lịch sử" />
+              <LoadingState label="更新履歴を読み込み中" />
             ) : history.isError || events.isError ? (
               <ErrorState
                 error={history.error ?? events.error}
@@ -1197,81 +1133,65 @@ function WorkRequestsContent() {
                 }}
               />
             ) : activityFeed.length ? (
-              <div className="relative ml-2 space-y-4 before:absolute before:bottom-4 before:left-4 before:top-4 before:w-px before:bg-line">
-                {activityFeed.map((activity) => {
-                  const isCompany = activity.role === "COMPANY";
-                  const actionLabel =
-                    activity.actionType === "CREATE"
-                      ? "Tạo Work Request"
-                      : activity.actionType === "STATUS_UPDATE"
-                        ? "Cập nhật trạng thái"
-                        : activity.actionType === "PROCESS_UPDATE"
-                          ? "Cập nhật xử lý"
-                          : "Cập nhật Work Request";
-                  return (
-                    <div key={activity.id} className="relative flex gap-4">
-                      <div
-                        className={`relative z-10 grid size-8 shrink-0 place-items-center rounded-full ring-4 ring-white ${
-                          isCompany
-                            ? "bg-blue-100 text-blue-700"
-                            : "bg-purple-100 text-purple-700"
-                        }`}
-                      >
-                        {isCompany ? <Building2 size={14} /> : <UserRound size={14} />}
-                      </div>
-                      <div
-                        className={`flex-1 rounded-xl border p-4 ${
-                          isCompany
-                            ? "border-blue-200 bg-blue-50/30"
-                            : "border-purple-200 bg-purple-50/30"
-                        }`}
-                      >
-                        <div className="flex flex-wrap items-start justify-between gap-2">
-                          <div>
-                            <p className="text-sm font-bold text-ink">{activity.actorName}</p>
-                            <p className={`mt-1 text-[10px] font-bold uppercase ${isCompany ? "text-blue-700" : "text-purple-700"}`}>
-                              {isCompany ? "Company" : "Customer"} · {actionLabel}
-                            </p>
-                          </div>
-                          <p className="flex items-center gap-1 text-[11px] text-muted">
-                            <Clock3 size={12} />
-                            {formatHistoryDateTime(activity.time)}
-                          </p>
-                        </div>
-                        <p className="mt-3 text-xs text-slate-700">
-                          {isCompany
-                            ? "Company đã cập nhật thông tin xử lý của Work Request."
-                            : "Customer đã tạo hoặc cập nhật thông tin yêu cầu."}
-                        </p>
-                        {(activity.jp || activity.op || activity.estimated != null || activity.actual != null) && (
-                          <div className="mt-3 flex flex-wrap gap-2 text-xs">
-                            {activity.jp && <span className="rounded-md bg-white px-2 py-1">JP: {activity.jp}</span>}
-                            {activity.op && <span className="rounded-md bg-white px-2 py-1">OP: {activity.op}</span>}
-                            {activity.estimated != null && <span className="rounded-md bg-white px-2 py-1">Giờ dự kiến: {formatHours(activity.estimated)}</span>}
-                            {activity.actual != null && <span className="rounded-md bg-white px-2 py-1">Giờ thực tế: {formatHours(activity.actual)}</span>}
-                            {activity.status && <span className="rounded-md bg-white px-2 py-1">Trạng thái: {statusLabels[activity.status as RequestStatus] ?? activity.status}</span>}
-                          </div>
-                        )}
-                        {activity.assignee && (
-                          <p className="mt-3 border-t border-line pt-2 text-[11px] text-muted">
-                            Người đảm nhận: {activity.assignee}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
+              <div className="table-wrap">
+                <div className="history-panel min-w-[960px]">
+                  <div className="history-total" aria-label="作業時間の合計">
+                    <span>合計</span>
+                    <span>{formatHours(activityTotals.estimated)}</span>
+                    <span>{formatHours(activityTotals.actual)}</span>
+                  </div>
+                  <div className="max-h-[520px] overflow-y-auto">
+                    <table className="history-table">
+                      <colgroup>
+                        <col style={{ width: "14%" }} />
+                        <col style={{ width: "12%" }} />
+                        <col style={{ width: "16%" }} />
+                        <col style={{ width: "14%" }} />
+                        <col style={{ width: "10%" }} />
+                        <col style={{ width: "10%" }} />
+                        <col style={{ width: "12%" }} />
+                        <col style={{ width: "12%" }} />
+                      </colgroup>
+                      <thead>
+                        <tr>
+                          <th>入力日</th>
+                          <th>担当者</th>
+                          <th>納品希望日</th>
+                          <th>進捗状況</th>
+                          <th>JP</th>
+                          <th>OP</th>
+                          <th>推定時間</th>
+                          <th>実際の作業時間</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {activityFeed.map((activity) => (
+                          <tr key={activity.id}>
+                            <td>{activity.inputDate ? formatDateTime(activity.inputDate) : "—"}</td>
+                            <td>{activity.assignee}</td>
+                            <td>{activity.desiredDeliveryDate ? formatDateTime(activity.desiredDeliveryDate) : "—"}</td>
+                            <td>{activity.status ? displayWorkRequestStatus(activity.status) : "—"}</td>
+                            <td>{activity.jp ?? "—"}</td>
+                            <td>{activity.op ?? "—"}</td>
+                            <td>{activity.estimated != null ? formatHours(activity.estimated) : "—"}</td>
+                            <td>{activity.actual != null ? formatHours(activity.actual) : "—"}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
               </div>
             ) : (
               <EmptyState
-                title="Chưa có lịch sử"
-                description="Lịch sử gửi yêu cầu sẽ xuất hiện tại đây."
+                title="更新履歴がありません"
+                description="作業依頼の履歴がここに表示されます。"
               />
             )}
           </div>
         </Card>
-        )}
       </div>
+      )}
     </>
   );
 }

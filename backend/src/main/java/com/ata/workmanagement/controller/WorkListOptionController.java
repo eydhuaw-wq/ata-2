@@ -39,7 +39,7 @@ public class WorkListOptionController {
 	}
 
 	@PostMapping
-	@PreAuthorize("hasRole('COMPANY') or hasRole('ADMIN') or hasRole('STAFF')")
+	@PreAuthorize("hasRole('ADMIN') or hasRole('STAFF')")
 	public ApiResponse<WorkListOptionResponse> create(@RequestParam String type,
 			@Valid @RequestBody WorkListOptionRequest request) {
 		String optionType = normalizeType(type);
@@ -55,7 +55,7 @@ public class WorkListOptionController {
 	}
 
 	@PatchMapping("/{optionId}")
-	@PreAuthorize("hasRole('COMPANY') or hasRole('ADMIN') or hasRole('STAFF')")
+	@PreAuthorize("hasRole('ADMIN') or hasRole('STAFF')")
 	public ApiResponse<WorkListOptionResponse> update(@PathVariable Long optionId,
 			@Valid @RequestBody WorkListOptionRequest request) {
 		WorkListOption option = repository.findById(optionId)

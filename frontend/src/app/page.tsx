@@ -10,5 +10,5 @@ export default function HomePage() {
   useEffect(() => {
     if (hydrated) router.replace(token ? "/work-requests" : "/login");
   }, [hydrated, router, token]);
-  return <div className="grid min-h-screen place-items-center text-sm text-muted">Đang tải không gian làm việc…</div>;
+  return <div className="grid min-h-screen place-items-center text-sm text-muted">画面を読み込み中...</div>;
 }

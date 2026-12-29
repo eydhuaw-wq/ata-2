@@ -1,4 +1,4 @@
-export type Role = "COMPANY" | "CUSTOMER" | "ADMIN" | "STAFF";
+export type Role = "CUSTOMER" | "ADMIN" | "STAFF";
 export type RequestStatus =
   | "ATA_INPUT"
   | "ATA_CORRECTING"
@@ -38,6 +38,7 @@ export interface LoginResponse {
   accessToken: string;
   tokenType: string;
   expiresInSeconds: number;
+  username: string;
 }
 
 export interface User {
@@ -100,6 +101,21 @@ export interface WorkRequest {
   requestedByUsername: string | null;
 }
 
+export interface Organization {
+  id: number;
+  name: string;
+  organizationType: "CUSTOMER" | "PROVIDER";
+  departmentContact: string | null;
+  email: string | null;
+  phone: string | null;
+  address: string | null;
+  companyCode: string | null;
+  active: boolean;
+  deletedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface MonthlyWorkRequestStatistics {
   month: number;
   quantity: number;
@@ -124,7 +140,7 @@ export interface WorkRequestHistory {
   workRequestId: number;
   actorUserId: number;
   actorName: string | null;
-  actorRole: "CUSTOMER" | "COMPANY";
+  actorRole: "CUSTOMER" | "STAFF";
   actionType: "CREATE" | "UPDATE" | "STATUS_UPDATE" | "PROCESS_UPDATE";
   inputDate: string | null;
   desiredDeliveryDate: string | null;
@@ -176,7 +192,7 @@ export interface NotificationItem {
   notificationType: NotificationType;
   title: string;
   message: string;
-  senderRole: "CUSTOMER" | "COMPANY" | null;
+  senderRole: "CUSTOMER" | "STAFF" | null;
   read: boolean;
   deleted: boolean;
   createdAt: string;

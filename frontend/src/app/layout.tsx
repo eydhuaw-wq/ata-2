@@ -4,12 +4,12 @@ import { Providers } from "./providers";
 
 export const metadata: Metadata = {
   title: "ATA / DTP+ Work Management",
-  description: "Work request and production management workspace",
+  description: "作業依頼・製造管理システム",
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en">
+    <html lang="ja">
       <body>
         <Providers>{children}</Providers>
       </body>
