@@ -230,7 +230,7 @@ function StatisticsContent() {
                   <span>{formatHours(activityTotals.estimated)}</span>
                   <span>{formatHours(activityTotals.actual)}</span>
                 </div>
-                <div className="max-h-[520px] overflow-y-auto">
+                <div className="max-h-[340px] overflow-y-auto">
                   <table className="history-table">
                     <colgroup>
                       <col style={{ width: "14%" }} />
