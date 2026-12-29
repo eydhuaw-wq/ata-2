@@ -173,6 +173,24 @@ export function buildWorkRequestActivityFeed(
     });
   }
 
-  return Array.from(items.values()).sort((a, b) =>
+  const chronological = Array.from(items.values()).sort(
+    (a, b) => new Date(a.time).getTime() - new Date(b.time).getTime(),
+  );
+  let inheritedJp: string | null = null;
+  let inheritedOp: string | null = null;
+  const resolved = chronological.map((item) => {
+    const isCustomerActivity =
+      item.role === "CUSTOMER" &&
+      (item.status === "ATA_CORRECTING" || item.status?.startsWith("ATA_INTERNAL_"));
+    if (!isCustomerActivity && item.jp != null) inheritedJp = item.jp;
+    if (!isCustomerActivity && item.op != null) inheritedOp = item.op;
+    return {
+      ...item,
+      jp: isCustomerActivity ? null : (item.jp ?? inheritedJp),
+      op: isCustomerActivity ? null : (item.op ?? inheritedOp),
+    };
+  });
+
+  return resolved.sort((a, b) =>
     new Date(b.time).getTime() - new Date(a.time).getTime());
 }

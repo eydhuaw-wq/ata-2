@@ -14,7 +14,6 @@ import { formatFullTimestamp } from "@/lib/utils";
 import { toJapaneseMessage } from "@/lib/api/client";
 
 const titles: Record<string, string> = {
-  "/admin": "統計情報",
   "/admin/users": "ユーザー管理",
   "/admin/companies": "企業管理",
   "/work-requests": "作業依頼",

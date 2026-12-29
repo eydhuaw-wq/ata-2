@@ -400,7 +400,9 @@ function WorkRequestsContent() {
           ? "作業依頼を更新しました"
           : "作業依頼を登録しました",
       );
-      clearForm();
+      if (createMode) {
+        clearForm();
+      }
     },
     onError: () => toast.error("入力内容をご確認ください"),
   });

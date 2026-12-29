@@ -582,9 +582,15 @@ public class WorkRequestService {
 				&& request.status() == WorkRequestStatus.DTP_DELIVERED) {
 			throw new BusinessException("納品済みの依頼は顧客確認後に更新できます");
 		}
-		if (request.jp() == null || request.jp().isBlank()
-				|| request.op() == null || request.op().isBlank()
-				|| request.estimatedHours() == null) {
+		String effectiveJp = normalize(request.jp());
+		if (effectiveJp == null) effectiveJp = workRequest.getJp();
+		String effectiveOp = normalize(request.op());
+		if (effectiveOp == null) effectiveOp = workRequest.getOp();
+		java.math.BigDecimal effectiveEstimatedHours = request.estimatedHours() == null
+				? workRequest.getEstimatedHours() : request.estimatedHours();
+		if (effectiveJp == null || effectiveJp.isBlank()
+				|| effectiveOp == null || effectiveOp.isBlank()
+				|| effectiveEstimatedHours == null) {
 			throw new BusinessException("JP、OP、推定時間は必須です");
 		}
 		if (statusChanged && !isAllowedTransition(actor, workRequest, previousStatus, request.status())) {
@@ -594,15 +600,15 @@ public class WorkRequestService {
 		Map<String, Map<String, Object>> changes = new LinkedHashMap<>();
 		change(changes, "assigneeName", workRequest.getAssigneeName(), normalize(request.assigneeName()),
 				workRequest::setAssigneeName, false);
-		change(changes, "jp", workRequest.getJp(), normalize(request.jp()),
+		change(changes, "jp", workRequest.getJp(), effectiveJp,
 				workRequest::setJp, false);
-		change(changes, "op", workRequest.getOp(), normalize(request.op()),
+		change(changes, "op", workRequest.getOp(), effectiveOp,
 				workRequest::setOp, false);
 		change(changes, "jpHours", workRequest.getJpHours(), request.jpHours(), workRequest::setJpHours, false);
 		change(changes, "opHours", workRequest.getOpHours(), request.opHours(), workRequest::setOpHours, false);
 		change(changes, "processingContent", workRequest.getProcessingContent(),
 				normalize(request.processingContent()), workRequest::setProcessingContent, false);
-		change(changes, "estimatedHours", workRequest.getEstimatedHours(), request.estimatedHours(),
+		change(changes, "estimatedHours", workRequest.getEstimatedHours(), effectiveEstimatedHours,
 				workRequest::setEstimatedHours, false);
 		change(changes, "confirmedHours", workRequest.getConfirmedHours(), request.confirmedHours(),
 				workRequest::setConfirmedHours, false);
