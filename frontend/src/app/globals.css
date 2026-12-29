@@ -32,6 +32,8 @@ option,
 }
 * { box-sizing: border-box; }
 body { background: #fffaf7; color: #2f241f; }
+html, body { height: 100%; overflow: hidden; }
+.page-content { height: calc(100vh - 76px); overflow: hidden; }
 button, input, select, textarea { font: inherit; }
 button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px solid #fdba74; outline-offset: 2px; }
 ::selection { background: #fed7aa; }
